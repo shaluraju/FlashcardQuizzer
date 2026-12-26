@@ -95,6 +95,16 @@ def test_malformed_json_raises_custom_error(deck_dir: Path) -> None:
         JSONFlashcardDataLoader().load("broken.json")
 
 
+def test_non_utf8_file_raises_json_error(deck_dir: Path) -> None:
+    """Invalid UTF-8 bytes are reported as a deck decoding error."""
+    # Arrange
+    (deck_dir / "not-utf8.json").write_bytes(b"[{\xff}]")
+
+    # Act / Assert
+    with pytest.raises(DeckJSONError, match="not valid UTF-8"):
+        JSONFlashcardDataLoader().load("not-utf8.json")
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -143,12 +153,12 @@ def test_card_ids_are_stable_when_deck_is_reordered(deck_dir: Path) -> None:
     assert first_ids == second_ids
 
 
-def test_duplicate_cards_receive_distinct_ids(deck_dir: Path) -> None:
+def test_distinct_cards_receive_distinct_ids(deck_dir: Path) -> None:
     _write_json(
-        deck_dir / "duplicates.json",
-        [{"front": "Q", "back": "A"}, {"front": "Q", "back": "A"}],
+        deck_dir / "distinct.json",
+        [{"front": "Q1", "back": "A1"}, {"front": "Q2", "back": "A2"}],
     )
 
-    cards = JSONFlashcardDataLoader().load("duplicates.json")
+    cards = JSONFlashcardDataLoader().load("distinct.json")
 
     assert cards[0].card_id != cards[1].card_id

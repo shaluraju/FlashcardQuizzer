@@ -163,6 +163,78 @@ whitespace also makes `New York` equivalent to `NewYork`.
 
 ---
 
+### 4 - 2026-12-26 - Expand Pytest Coverage and Identify Behavioral Gaps
+
+**Context:** After the initial test suite was in place, I noticed that passing
+tests and line coverage did not prove that the application's important user
+flows and edge cases were covered. I wanted to check the CLI, adaptive history
+across sessions, duplicate questions, Unicode answer matching, UI output, and
+failure handling.
+
+**AI Tool Used:** ChatGPT (Codex)
+
+**Prompt/Request:** I identified the testing gaps and supplied a detailed
+prompt with specific tests for deck IDs, quiz-engine persistence and
+interruptions, adaptive sessions, CLI exit codes and output, component edge
+cases, and duplicate questions. I also specified the project constraints:
+tests only, reuse fixtures and fakes, use temporary history files and
+subprocesses where appropriate, annotate tests, follow Arrange/Act/Assert,
+and run pytest coverage, Black, Flake8, and Mypy. I explicitly asked that
+failing tests expose incorrect behavior instead of being weakened to match the
+implementation.
+
+**AI Response:** The AI added focused unit and integration tests, including
+new suites for deck ID behavior, adaptive sessions, and duplicate questions.
+The tests exercise full CLI runs, persisted history, seeded random selection,
+Unicode and whitespace normalization, and terminal feedback. The suite also
+exposed cases where current production behavior does not meet the requested
+expectations.
+
+**Changes Made:** Added tests under `tests/unit/` and `tests/integration/`,
+extended the existing fixtures and component tests, and updated a loader test
+so it checks distinct IDs for distinct cards rather than expecting duplicate
+cards to remain. No production modules were changed. The pytest run reported
+77 passed and 15 failed with 98% coverage. The failures include duplicate
+cards not being removed, deck ID aliases producing different IDs, corrupt
+history blocking sequential and random modes, failed history saves hiding the
+summary, interrupted quizzes not saving completed misses, and later correct
+answers not clearing prior misses. Black, Flake8, and Mypy all passed.
+
+**Reasoning:** I provided concrete scenarios and expected outcomes so the
+tests would check behavior rather than merely execute lines. Keeping the
+failing tests makes the remaining gaps visible for the implementation step.
+The request said to modify only files under `tests/`, so `docs/architecture.md`
+was not updated in this interaction even though the prompt also mentioned it.
+
+**Outcome:** The test suite now covers more of the expected application
+behavior. The first run confirmed 98% line coverage but had 15 behavioral
+failures. After a follow-up implementation pass, the suite reports 93 passed
+and 98% coverage; Black, flake8, and mypy pass.
+
+**Lessons Learned:**
+- I learned that line coverage alone can miss important behavioral gaps. The
+  app had high coverage, but duplicate questions and several cross-session
+  history cases still lacked checks.
+- I guided the AI by identifying the missing scenarios and stating the
+  expected outcomes, constraints, and validation commands. This made the test
+  work more specific and reviewable.
+- Some behavior produced by earlier AI implementation work did not match the
+  intended requirements: duplicate cards were still asked, history handling
+  affected non-adaptive modes, and misses were not updated or preserved in
+  later-session and interruption cases. Tests helped reveal these issues.
+
+**Follow-up Implementation:** I asked the AI to fix the failing tests without
+changing their expected behavior. The loader now removes equivalent duplicate
+cards, rejects conflicting answers for the same normalized front, and creates
+IDs from normalized content. Deck IDs normalize the supported `data/` path
+alias. The engine loads old misses only for adaptive selection, updates
+per-deck misses after a session, displays the summary before reporting a save
+error, and preserves completed misses on interruption. I also updated
+`docs/architecture.md` to list the real test files and current behavior. The
+final pytest run reports 93 passed at 98% coverage.
+
+---
+
 ## Tips for Effective AI Collaboration
 
 ### 1. Be Specific in Your Requests

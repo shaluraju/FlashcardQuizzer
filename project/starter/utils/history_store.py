@@ -36,16 +36,16 @@ class MissedTermsStore:
         return frozenset(self._read_all().get(deck_id, set()))
 
     def record_missed(self, deck_id: str, card_ids: FrozenSet[str]) -> None:
-        """Merge missed IDs into the deck history and atomically save the file.
+        """Replace one deck's misses with the latest session's missed IDs.
 
         Raises:
             HistoryStoreError: Existing history cannot be read or the update
                 cannot be written.
         """
-        if not card_ids:
+        if not card_ids and not self._file_path.exists():
             return
         histories = self._read_all()
-        histories.setdefault(deck_id, set()).update(card_ids)
+        histories[deck_id] = set(card_ids)
         self._write_all(histories)
 
     def _read_all(self) -> Dict[str, Set[str]]:

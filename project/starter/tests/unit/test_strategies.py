@@ -5,7 +5,8 @@ from random import Random
 import pytest
 
 from utils.errors import UnsupportedModeError
-from utils.models import QuizHistory
+from utils.models import Flashcard, QuizHistory
+from utils.selection_strategy import SelectionStrategy
 from utils.strategies import (
     AdaptiveStrategy,
     RandomStrategy,
@@ -14,13 +15,19 @@ from utils.strategies import (
 from utils.strategy_factory import StrategyFactory
 
 
-def test_sequential_strategy_selects_in_source_order(sample_cards) -> None:
+def test_sequential_strategy_selects_in_source_order(
+    sample_cards: tuple[Flashcard, ...],
+) -> None:
     strategy = SequentialStrategy()
     history = QuizHistory()
 
-    selected = [strategy.select_next_card(sample_cards, history)]
-    history = QuizHistory(asked_card_ids=frozenset({selected[0].card_id}))
-    selected.append(strategy.select_next_card(sample_cards, history))
+    first_card = strategy.select_next_card(sample_cards, history)
+    assert first_card is not None
+    selected = [first_card]
+    history = QuizHistory(asked_card_ids=frozenset({first_card.card_id}))
+    second_card = strategy.select_next_card(sample_cards, history)
+    assert second_card is not None
+    selected.append(second_card)
 
     assert [card.card_id for card in selected if card is not None] == [
         "card-a",
@@ -37,14 +44,16 @@ def test_sequential_strategy_selects_in_source_order(sample_cards) -> None:
     )
 
 
-def test_random_strategy_is_repeatable_with_seeded_rng(sample_cards) -> None:
+def test_random_strategy_is_repeatable_with_seeded_rng(
+    sample_cards: tuple[Flashcard, ...],
+) -> None:
     first = RandomStrategy(Random(13))
     second = RandomStrategy(Random(13))
 
-    first_order = []
-    second_order = []
+    first_order: list[str] = []
+    second_order: list[str] = []
     for strategy, order in ((first, first_order), (second, second_order)):
-        asked = set()
+        asked: set[str] = set()
         while True:
             card = strategy.select_next_card(
                 sample_cards, QuizHistory(asked_card_ids=frozenset(asked))
@@ -56,9 +65,13 @@ def test_random_strategy_is_repeatable_with_seeded_rng(sample_cards) -> None:
 
     assert first_order == second_order
     assert set(first_order) == {card.card_id for card in sample_cards}
+    assert len(first_order) == len(sample_cards)
+    assert len(first_order) == len(set(first_order))
 
 
-def test_adaptive_strategy_prioritizes_persisted_misses(sample_cards) -> None:
+def test_adaptive_strategy_prioritizes_persisted_misses(
+    sample_cards: tuple[Flashcard, ...],
+) -> None:
     strategy = AdaptiveStrategy()
     history = QuizHistory(previously_missed_card_ids=frozenset({"card-c"}))
 
@@ -66,7 +79,7 @@ def test_adaptive_strategy_prioritizes_persisted_misses(sample_cards) -> None:
 
 
 def test_adaptive_strategy_uses_deck_order_when_no_prior_misses(
-    sample_cards,
+    sample_cards: tuple[Flashcard, ...],
 ) -> None:
     assert (
         AdaptiveStrategy().select_next_card(sample_cards, QuizHistory())
@@ -83,7 +96,9 @@ def test_adaptive_strategy_uses_deck_order_when_no_prior_misses(
         (" ADAPTIVE ", AdaptiveStrategy),
     ],
 )
-def test_factory_creates_registered_strategy(mode, expected_type) -> None:
+def test_factory_creates_registered_strategy(
+    mode: str, expected_type: type[SelectionStrategy]
+) -> None:
     assert isinstance(StrategyFactory().create(mode), expected_type)
 
 

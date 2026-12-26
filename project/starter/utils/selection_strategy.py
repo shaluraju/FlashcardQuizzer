@@ -15,6 +15,11 @@ class SelectionStrategy(ABC):
     unasked cards. The strategy returns ``None`` when its schedule is complete.
     """
 
+    @property
+    def uses_previous_misses(self) -> bool:
+        """Whether this strategy needs persisted history for selection."""
+        return False
+
     @abstractmethod
     def select_next_card(
         self,

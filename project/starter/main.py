@@ -46,8 +46,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _deck_id(file_path: str) -> str:
     """Create a stable, non-path-revealing identifier for one deck location."""
-    resolved_path = str(Path(file_path).resolve())
-    return hashlib.sha256(resolved_path.encode("utf-8")).hexdigest()[:16]
+    requested_path = Path(file_path)
+    if requested_path.is_absolute():
+        resolved_path = requested_path.resolve()
+    else:
+        if requested_path.parts and requested_path.parts[0] == "data":
+            requested_path = Path(*requested_path.parts[1:])
+        data_dir = Path(__file__).resolve().parent / "data"
+        resolved_path = (data_dir / requested_path).resolve()
+    return hashlib.sha256(str(resolved_path).encode("utf-8")).hexdigest()[:16]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

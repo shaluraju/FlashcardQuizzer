@@ -1,10 +1,11 @@
 """Integration tests for quiz selection, feedback, and persistence."""
 
+from pathlib import Path
 from typing import FrozenSet, List, Optional, Sequence
 
 import pytest
 
-from utils.errors import StrategyError
+from utils.errors import HistoryStoreError, StrategyError
 from utils.history_store import MissedTermsStore
 from utils.models import Flashcard, QuizHistory, QuizResult
 from utils.quiz_engine import QuizEngine
@@ -67,7 +68,7 @@ class RepeatingStrategy(SelectionStrategy):
 
 
 def test_engine_tracks_feedback_summary_and_persisted_misses(
-    sample_cards,
+    sample_cards: Sequence[Flashcard],
 ) -> None:
     ui = FakeUI(
         ["hyper text transfer protocol", "incorrect", "centralprocessingunit"]
@@ -86,12 +87,12 @@ def test_engine_tracks_feedback_summary_and_persisted_misses(
         (True, "Central Processing Unit"),
     ]
     assert ui.summary == result
-    assert store.loaded_deck == "deck-a"
+    assert store.loaded_deck is None
     assert store.saved == [("deck-a", frozenset({"card-b"}))]
 
 
 def test_engine_adaptive_mode_uses_persisted_misses_first(
-    sample_cards,
+    sample_cards: Sequence[Flashcard],
 ) -> None:
     ui = FakeUI(
         [
@@ -121,14 +122,18 @@ def test_engine_returns_empty_summary_for_empty_deck() -> None:
     assert ui.summary == result
 
 
-def test_engine_rejects_strategy_card_outside_deck(sample_cards) -> None:
+def test_engine_rejects_strategy_card_outside_deck(
+    sample_cards: Sequence[Flashcard],
+) -> None:
     engine = QuizEngine(OffDeckStrategy(), FakeUI([]), FakeHistoryStore())
 
     with pytest.raises(StrategyError, match="outside the deck"):
         engine.run(sample_cards, "deck-a")
 
 
-def test_engine_rejects_strategy_repeating_a_card(sample_cards) -> None:
+def test_engine_rejects_strategy_repeating_a_card(
+    sample_cards: Sequence[Flashcard],
+) -> None:
     engine = QuizEngine(
         RepeatingStrategy(), FakeUI(["answer"]), FakeHistoryStore()
     )
@@ -138,7 +143,7 @@ def test_engine_rejects_strategy_repeating_a_card(sample_cards) -> None:
 
 
 def test_engine_with_real_history_store_persists_bad_answer(
-    sample_cards, tmp_path
+    sample_cards: Sequence[Flashcard], tmp_path: Path
 ) -> None:
     store = MissedTermsStore(tmp_path / "missed_terms.json")
     ui = FakeUI(["wrong", "Domain Name System", "Central Processing Unit"])
@@ -147,3 +152,70 @@ def test_engine_with_real_history_store_persists_bad_answer(
 
     assert store.load("deck-a") == frozenset({"card-a"})
     assert result.missed_terms == ("HTTP",)
+
+
+def test_engine_shows_summary_when_history_save_fails(
+    sample_cards: Sequence[Flashcard],
+) -> None:
+    """A persistence error must not hide the user's earned result."""
+
+    class FailingHistoryStore(FakeHistoryStore):
+        def record_missed(
+            self, deck_id: str, card_ids: FrozenSet[str]
+        ) -> None:
+            raise HistoryStoreError("history unavailable")
+
+    # Arrange
+    ui = FakeUI(["wrong", "Domain Name System", "Central Processing Unit"])
+    engine = QuizEngine(SequentialStrategy(), ui, FailingHistoryStore())
+
+    # Act
+    with pytest.raises(HistoryStoreError, match="history unavailable"):
+        engine.run(sample_cards, "deck-a")
+
+    # Assert
+    assert ui.summary is not None
+    assert ui.summary.total_questions == 3
+
+
+def test_engine_saves_misses_before_keyboard_interrupt_on_second_question(
+    sample_cards: Sequence[Flashcard],
+) -> None:
+    """Misses from completed questions should survive a later interruption."""
+
+    class InterruptOnSecondQuestion(FakeUI):
+        def ask_for_answer(self, front: str) -> str:
+            if self.prompts:
+                raise KeyboardInterrupt
+            return super().ask_for_answer(front)
+
+    # Arrange
+    ui = InterruptOnSecondQuestion(["wrong"])
+    store = FakeHistoryStore()
+    engine = QuizEngine(SequentialStrategy(), ui, store)
+
+    # Act / Assert
+    with pytest.raises(KeyboardInterrupt):
+        engine.run(sample_cards, "deck-a")
+
+    assert store.saved == [("deck-a", frozenset({"card-a"}))]
+
+
+def test_correct_answer_in_later_session_clears_prior_miss(
+    sample_cards: Sequence[Flashcard], tmp_path: Path
+) -> None:
+    """A later correct answer should remove the card from missed history."""
+    # Arrange
+    store = MissedTermsStore(tmp_path / "history.json")
+    card = sample_cards[0]
+    first_engine = QuizEngine(SequentialStrategy(), FakeUI(["wrong"]), store)
+    first_engine.run((card,), "deck-a")
+    second_ui = FakeUI([card.back])
+    second_engine = QuizEngine(AdaptiveStrategy(), second_ui, store)
+
+    # Act
+    second_engine.run((card,), "deck-a")
+
+    # Assert
+    assert second_ui.prompts == [card.front]
+    assert store.load("deck-a") == frozenset()

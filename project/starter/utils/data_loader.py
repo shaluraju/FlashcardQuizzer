@@ -52,8 +52,10 @@ class JSONFlashcardDataLoader(FlashcardDataLoader):
 
     Both complete key pairs, ``Front``/``Back`` and ``front``/``back``, are
     accepted so the starter decks remain usable. Deck paths are confined to
-    ``data/``. Card IDs use normalized card content, so reordering a deck does
-    not invalidate adaptive history.
+    ``data/``. Duplicate cards are removed using case-folded,
+    whitespace-normalized content. Cards with the same normalized front and
+    different answers are rejected as ambiguous. Card IDs use normalized
+    content, so reordering a deck does not invalidate adaptive history.
     """
 
     def load(self, file_path: DeckPath) -> Sequence[Flashcard]:
@@ -125,27 +127,38 @@ class JSONFlashcardDataLoader(FlashcardDataLoader):
             )
 
         cards: List[Flashcard] = []
-        content_occurrences: Dict[str, int] = {}
+        seen_cards: Dict[str, str] = {}
+        answers_by_front: Dict[str, str] = {}
         for index, item in enumerate(card_data, start=1):
             if not isinstance(item, dict):
                 raise DeckValidationError(
                     f"Card {index} must be a JSON object"
                 )
             front, back = self._read_card_fields(item, index)
+            normalized_front = " ".join(front.split()).casefold()
+            normalized_back = " ".join(back.split()).casefold()
+            previous_back = answers_by_front.get(normalized_front)
+            if previous_back is not None and previous_back != normalized_back:
+                raise DeckValidationError(
+                    f"Cards with the same front have conflicting answers "
+                    f"(card {index})"
+                )
+            answers_by_front[normalized_front] = normalized_back
+
             canonical_content = json.dumps(
-                [front, back], ensure_ascii=False, separators=(",", ":")
+                [normalized_front, normalized_back],
+                ensure_ascii=False,
+                separators=(",", ":"),
             )
             card_hash = hashlib.sha256(
                 canonical_content.encode("utf-8")
             ).hexdigest()[:16]
-            occurrence = content_occurrences.get(card_hash, 0) + 1
-            content_occurrences[card_hash] = occurrence
-            card_id = (
-                card_hash if occurrence == 1 else f"{card_hash}:{occurrence}"
-            )
+            if card_hash in seen_cards:
+                continue
+            seen_cards[card_hash] = canonical_content
             cards.append(
                 Flashcard(
-                    card_id=card_id,
+                    card_id=card_hash,
                     front=front,
                     back=back,
                 )

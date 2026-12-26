@@ -1,6 +1,7 @@
 """Shared pytest fixtures for FlashcardQuizzer unit and integration tests."""
 
 from pathlib import Path
+import shutil
 from typing import Tuple
 
 import pytest
@@ -26,3 +27,15 @@ def deck_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     base_dir.mkdir()
     monkeypatch.setattr(data_loader, "DECK_BASE_DIR", base_dir)
     return base_dir
+
+
+@pytest.fixture
+def isolated_app(tmp_path: Path) -> Path:
+    """Copy only the CLI and app modules into a temporary runnable project."""
+    starter_root = Path(__file__).resolve().parents[1]
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    shutil.copy2(starter_root / "main.py", app_dir / "main.py")
+    shutil.copytree(starter_root / "utils", app_dir / "utils")
+    (app_dir / "data").mkdir()
+    return app_dir

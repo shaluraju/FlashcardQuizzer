@@ -1,9 +1,9 @@
 # FlashcardQuizzer Architecture and Interfaces
 
-This document describes the module boundaries and contracts for the first
-implementation pass. `main.py` and the modules in `utils/` contain the initial
-application layer. The unit and integration test files shown below cover the
-loader, strategies, history, UI, stats, quiz engine, and CLI.
+This document describes the module boundaries and contracts for the current
+implementation. `main.py` and the modules in `utils/` contain the application
+layer. The unit and integration test files shown below cover the loader,
+strategies, history, UI, stats, quiz engine, deck identifiers, and CLI.
 
 ## Project structure
 
@@ -43,14 +43,15 @@ project/starter/
     │   ├── __init__.py
     │   ├── test_answer_checker.py
     │   ├── test_data_loader.py
+    │   ├── test_deck_id.py
     │   ├── test_history_store.py
-    │   ├── test_sequential_strategy.py
-    │   ├── test_random_strategy.py
-    │   ├── test_adaptive_strategy.py
+    │   ├── test_no_duplicate_questions.py
+    │   ├── test_strategies.py
     │   ├── test_stats.py
-    │   └── test_strategy_factory.py
+    │   └── test_ui.py
     └── integration/
         ├── __init__.py
+        ├── test_adaptive_sessions.py
         ├── test_quiz_engine.py
         └── test_cli.py
 ```
@@ -67,8 +68,8 @@ and handles its absence as an empty history. It is ignored by the starter's
 | `models.py` | Immutable typed values: `Flashcard`, `QuizHistory`, attempts, and final results. |
 | `errors.py` | Application exception hierarchy used at module boundaries. |
 | `data_loader.py` | ABC and JSON implementation for loading/validating decks; confines paths to `data/`, caps file size and card count, and normalizes input into `Flashcard` values. |
-| `history_store.py` | Read/write per-card missed history in `missed_terms.json`; no UI behavior. |
-| `selection_strategy.py` | Minimal ABC contract for selecting the next card. |
+| `history_store.py` | Read/write per-card missed history in `missed_terms.json`, replacing a deck's saved misses with the latest completed session; no UI behavior. |
+| `selection_strategy.py` | Minimal ABC contract for selecting the next card and declaring whether a strategy needs prior-session history. |
 | `strategies/sequential.py` | Return the first card not yet asked in the current session. |
 | `strategies/random_order.py` | Return an unasked card in seeded/shuffled order. |
 | `strategies/adaptive.py` | Prioritize unasked cards recorded as missed in the persisted history; fall back to the remaining deck order. |
@@ -110,23 +111,27 @@ flowchart TD
 ### Quiz session sequence
 
 The session history is updated after each answer. The same strategy interface
-can therefore select subsequent cards from current-session state, while the
-adaptive strategy also receives missed-card IDs loaded from earlier sessions.
+can therefore select subsequent cards from current-session state. Only
+adaptive mode loads prior-session missed-card IDs. At session completion, the
+summary is rendered before history is saved; a keyboard interruption saves
+misses from already answered cards before it is re-raised.
 
 ```mermaid
 flowchart TD
     Start([Start CLI]) --> LoadDeck[Load and validate JSON deck]
-    LoadDeck --> LoadHistory[Load prior missed-card IDs]
-    LoadHistory --> Select[Strategy selects next card]
+    LoadDeck --> IsAdaptive{Adaptive mode?}
+    IsAdaptive -- Yes --> LoadHistory[Load prior missed-card IDs]
+    IsAdaptive -- No --> Select[Strategy selects next card]
+    LoadHistory --> Select
     Select --> HasCard{Card available?}
-    HasCard -- No --> Save[Persist missed-card history]
+    HasCard -- No --> Summarize[Calculate session stats]
     HasCard -- Yes --> Ask[UI displays Front and reads answer]
     Ask --> Compare[Engine compares answer case-insensitively]
     Compare --> Feedback[UI displays immediate feedback]
     Feedback --> Update[Update session history]
     Update --> Select
-    Save --> Summarize[Calculate session stats]
     Summarize --> Render[UI renders final summary]
+    Render --> Save[Persist current session misses]
     Render --> Done([End])
 ```
 
@@ -252,8 +257,9 @@ remain visible during development and tests.
 ## Testing and patch targets
 
 Use pytest fixtures in `tests/conftest.py` for a small deck, temporary JSON
-files, and fake UI/history-store implementations. Cover success and error paths
-for every module, aiming for at least 80% line coverage.
+files, and fake UI/history-store implementations. The current suite has 93
+passing tests and 98% line coverage. Keep coverage of success and error paths
+for each module as implementation changes.
 
 - **Loader:** `tmp_path` for valid and invalid deck files; assert custom
   exception types and useful messages.
@@ -275,7 +281,12 @@ for every module, aiming for at least 80% line coverage.
   assert exit code and user-facing error output for bad paths, malformed JSON,
   and unsupported modes.
 - **Persistence:** use `tmp_path` for `missed_terms.json`; test first-run
-  missing-file behavior, round-trip, malformed history, and write failures.
+  missing-file behavior, per-session replacement and clearing, malformed
+  history, and write failures. Sequential and random selection do not load
+  adaptive history; adaptive mode reports invalid history as a CLI error.
+- **Deck IDs and duplicates:** test stable, path-independent IDs and ensure
+  normalized duplicate cards are removed while conflicting answers for the
+  same normalized front are rejected.
 
 Run `python -m pytest --cov=utils --cov=main --cov-report=term-missing` during
 implementation to review uncovered branches and maintain the 80% target.

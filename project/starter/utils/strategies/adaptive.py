@@ -9,6 +9,11 @@ from ..selection_strategy import SelectionStrategy
 class AdaptiveStrategy(SelectionStrategy):
     """Prioritize prior misses, then keep source order for other cards."""
 
+    @property
+    def uses_previous_misses(self) -> bool:
+        """Adaptive selection reads persisted misses from earlier sessions."""
+        return True
+
     def select_next_card(
         self,
         cards: Sequence[Flashcard],

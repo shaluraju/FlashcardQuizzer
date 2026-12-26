@@ -1,10 +1,9 @@
 # FlashcardQuizzer Architecture and Interfaces
 
-This document describes the intended module boundaries and the contracts for
-the first implementation pass. `utils/models.py`, `utils/errors.py`,
-`utils/data_loader.py`, and `utils/selection_strategy.py` contain the initial
-typed interfaces. The remaining files below are planned implementation and
-test modules.
+This document describes the module boundaries and contracts for the first
+implementation pass. `main.py` and the modules in `utils/` contain the initial
+application layer. The unit and integration test files shown below cover the
+loader, strategies, history, UI, stats, quiz engine, and CLI.
 
 ## Project structure
 
@@ -56,10 +55,9 @@ project/starter/
         └── test_cli.py
 ```
 
-`missed_terms.json` is user data, so the application should create it on first
-write and handle its absence as an empty history. Keep it out of source control
-if it contains personal study history; add it to `.gitignore` when implementing
-the persistence layer.
+`missed_terms.json` is user data, so the application creates it on first write
+and handles its absence as an empty history. It is ignored by the starter's
+`.gitignore` file.
 
 ## Module responsibilities
 
@@ -68,17 +66,17 @@ the persistence layer.
 | `main.py` | Parse `--file` and `--mode`, construct dependencies, run the session, and turn expected exceptions into concise CLI errors. |
 | `models.py` | Immutable typed values: `Flashcard`, `QuizHistory`, attempts, and final results. |
 | `errors.py` | Application exception hierarchy used at module boundaries. |
-| `data_loader.py` | ABC for loading/validating decks; a JSON implementation normalizes input into `Flashcard` values. |
+| `data_loader.py` | ABC and JSON implementation for loading/validating decks; confines paths to `data/`, caps file size and card count, and normalizes input into `Flashcard` values. |
 | `history_store.py` | Read/write per-card missed history in `missed_terms.json`; no UI behavior. |
 | `selection_strategy.py` | Minimal ABC contract for selecting the next card. |
 | `strategies/sequential.py` | Return the first card not yet asked in the current session. |
 | `strategies/random_order.py` | Return an unasked card in seeded/shuffled order. |
 | `strategies/adaptive.py` | Prioritize unasked cards recorded as missed in the persisted history; fall back to the remaining deck order. |
 | `strategy_factory.py` | Convert validated CLI mode strings into strategy instances. |
-| `answer_checker.py` | Compare the submitted answer with the card back using trimmed, case-folded text. |
+| `answer_checker.py` | Compare the submitted answer with the card back after case-folding and removing whitespace. |
 | `quiz_engine.py` | Coordinate strategy, answer checking, history updates, and session result creation. It does not call `input()` or `print()`. |
 | `stats.py` | Calculate question count, correct count, accuracy, and distinct missed terms. |
-| `ui.py` | Console prompts, immediate feedback, and final summary rendering. |
+| `ui.py` | Console prompts, green/red immediate feedback in interactive terminals, and final summary rendering. |
 
 ## Architecture diagrams
 
@@ -121,13 +119,13 @@ flowchart TD
     LoadDeck --> LoadHistory[Load prior missed-card IDs]
     LoadHistory --> Select[Strategy selects next card]
     Select --> HasCard{Card available?}
-    HasCard -- No --> Summarize[Calculate session stats]
+    HasCard -- No --> Save[Persist missed-card history]
     HasCard -- Yes --> Ask[UI displays Front and reads answer]
     Ask --> Compare[Engine compares answer case-insensitively]
     Compare --> Feedback[UI displays immediate feedback]
     Feedback --> Update[Update session history]
-    Update --> Save[Persist missed-card history]
-    Save --> Select
+    Update --> Select
+    Save --> Summarize[Calculate session stats]
     Summarize --> Render[UI renders final summary]
     Render --> Done([End])
 ```
@@ -184,10 +182,11 @@ class QuizHistory:
     previously_missed_card_ids: FrozenSet[str]
 ```
 
-`card_id` must be stable across launches. A JSON loader can derive it from a
-deck-relative source identifier and the card's source position, or require an
-explicit ID in a future schema. `asked_card_ids` and `missed_card_ids` describe
-the current session; `previously_missed_card_ids` comes from the history store.
+`card_id` must be stable across launches and deck reordering. The JSON loader
+derives it from a hash of normalized front/back content. Duplicate identical
+cards receive an occurrence suffix so their IDs remain unique. `asked_card_ids`
+and `missed_card_ids` describe the current session;
+`previously_missed_card_ids` comes from the history store.
 
 ### Selection strategy ABC
 
@@ -232,14 +231,15 @@ class FlashcardDataLoader(ABC):
         """
 ```
 
-An implementation such as `JSONFlashcardDataLoader` should accept the two
-starter envelope shapes (a list of cards or an object with a `cards` list),
-then normalize card keys. Accept either `Front`/`Back` or `front`/`back` as a
-complete pair so the current sample data and requested schema both work; reject
-missing or mixed pairs. Validate that the root is supported, each card is an
-object, and both values are non-empty strings. Wrap low-level file and JSON
-errors in the custom exceptions while preserving the original exception with
-`raise ... from exc`.
+`JSONFlashcardDataLoader` accepts the two starter envelope shapes (a list of
+cards or an object with a `cards` list), then normalizes card keys. It accepts
+either `Front`/`Back` or `front`/`back` as a complete pair so the current sample
+data and requested schema both work; it rejects missing or mixed pairs. It
+validates the root and card fields, limits decks to 10 MB and 10,000 cards, and
+resolves relative paths under `data/` before reading so absolute paths and
+symlinks or `..` paths that escape that directory are rejected. Low-level file
+and JSON errors are wrapped in the custom exceptions with their causes
+preserved.
 
 ## Error contracts
 
@@ -265,8 +265,9 @@ for every module, aiming for at least 80% line coverage.
 - **UI:** prefer constructor-injected `read_line` and `write_line` callables so
   tests can supply fakes. If the implementation calls built-ins directly,
   patch `utils.ui.input` / `utils.ui.print` (the names looked up by `ui.py`) and
-  use `capsys` to check rendered output. Do not patch `builtins.input` globally
-  when a module-local patch is possible.
+  use `capsys` to check rendered output. Inject `use_color=True` to test ANSI
+  feedback deterministically; default behavior enables color only for a TTY.
+  Do not patch `builtins.input` globally when a module-local patch is possible.
 - **Engine:** use fake UI and fake history store to test correct/incorrect
   answers, card order, immediate feedback, and final result without terminal
   interaction or filesystem writes.

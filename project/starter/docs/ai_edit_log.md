@@ -20,51 +20,17 @@ For each AI interaction, create a new entry with the following structure:
 **Lessons Learned:** What did you learn from this interaction?
 ```
 
----
 
-## Example Entry
+## Log Entries
 
-> This entry shows the expected level of detail. It does **not** count toward your five required entries. Delete it before you submit.
-
-### 2024-01-15 - Flashcard Loader Validation
-
-**Context:** I needed a module that loads flashcards from a JSON file and rejects bad data with a clear message instead of a traceback.
-
-**AI Tool Used:** Claude Code
-
-**Prompt/Request:** "Create `data_loader.py` with a function that loads flashcards from a JSON file. Support both a plain list of `{"front", "back"}` objects and a `{"cards": [...]}` wrapper. Raise a custom exception with a helpful message if the file is missing, the JSON is malformed, or a card has no `back`. Use type hints."
-
-**AI Response:** Claude generated a `load_flashcards()` function and a `FlashcardLoadError` exception. It handled both JSON formats and a missing file, but it caught every exception with a bare `except:` and only checked for `front`.
-
-**Changes Made:** 
-- Replaced the bare `except:` with specific `FileNotFoundError` and `json.JSONDecodeError` handlers
-- Added validation that every card has non-empty `front` and `back` strings
-- Added the card's position to the error message so the user can find the bad entry
-
-**Reasoning:** 
-- A bare `except:` hides real bugs, including `KeyboardInterrupt`
-- A card without a `back` would break the quiz loop later, far from the cause
-- A message that names the bad card is far easier to act on
-
-**Outcome:** The loader now rejects bad decks with one readable line, and `test_load_missing_required_field` passes.
-
-**Lessons Learned:** 
-- AI covered the happy path well but under-specified the error handling
-- Naming the exact failure cases in the prompt produced better code than asking for "error handling"
-- Each requirement in the prompt should map to a test
-
----
-
-## Your Log Entries
-
-### 2026-12-26 - FlashcardQuizzer Architecture and Risk Design
+### 1 - 2026-12-25 - FlashcardQuizzer Architecture and Risk Design
 
 **Context:** I was planning a modular Python CLI flashcard quiz application
 with JSON decks, Sequential, Random, and Adaptive modes, a terminal interface,
 cross-session missed-card history, and a pytest coverage target.
 
 **AI Tool Used:** ChatGPT (Codex)
-
+ 
 **Prompt/Request:** I used three prompts:
 - `Prompt1.xml`: Design a SOLID, extensible architecture for a CLI quiz app
   with JSON loading, three quiz modes, immediate case-insensitive feedback,
@@ -104,31 +70,96 @@ test suite layout and coverage plan are documented, but the application
 behavior and pytest files have not yet been implemented; no tests were run for
 this architecture-only work.
 
-**Lessons Learned:** Small contracts make extension points clearer than
-mode-specific branches in the quiz engine. Existing sample data should be
-checked against the requested schema before finalizing loader rules. Test
-seams should be designed into UI and randomness dependencies, and diagrams
-should use formats supported by the project viewer.
+**Lessons Learned:** 
+- AI covered the happy path well but introduced security risks (Addressed in next steps)
+- I should have added more details to the prompts, AI missed to color code the results
+- Each requirement in the prompt should map to a test
 
 ---
 
-### [Date] - [Brief Description]
+### 2 - 2026-12-26 - Harden JSON Deck Loading
 
-**Context:** 
+**Context:** I reviewed `JSONFlashcardDataLoader` and identified risks in
+unrestricted file paths, unbounded input size and card count, and card IDs that
+changed when a deck was reordered.
 
-**AI Tool Used:** 
+**AI Tool Used:** ChatGPT (Codex)
 
-**Prompt/Request:** 
+**Prompt/Request:** I asked for four fixes: constrain deck paths to the
+application's `data/` directory and reject absolute or escaping paths; cap
+JSON files at 10 MB; cap decks at 10,000 cards; and derive stable card IDs from
+card content instead of source position.
 
-**AI Response:** 
+**AI Response:** The AI added path resolution and containment checks, file-size
+and card-count limits, and content-hash IDs. It preserved the existing CLI
+examples that pass paths beginning with `data/` and added occurrence suffixes
+so identical duplicate cards still receive distinct IDs.
 
-**Changes Made:** 
+**Changes Made:** Updated `utils/data_loader.py` with `DECK_BASE_DIR`,
+`MAX_DECK_FILE_SIZE_MB`, and `MAX_CARDS_PER_DECK`. The loader now rejects
+absolute paths and paths resolving outside `data/`, checks file size before
+reading, validates the maximum card count, and hashes normalized front/back
+content for card IDs. Updated `docs/architecture.md` to describe these limits
+and the content-based IDs.
 
-**Reasoning:** 
+**Reasoning:** Resolving paths before checking containment also catches
+symlinks and `..` paths that escape the deck directory. Resource limits prevent
+oversized inputs from consuming excessive memory or time. Content-based IDs
+preserve adaptive history when cards are reordered; duplicate suffixes avoid
+collisions for identical cards.
 
-**Outcome:** 
+**Outcome:** The loader and architecture notes now include the requested
+protections. `git diff --check` passed. 
 
 **Lessons Learned:** 
+- The security requirements must be specified clearly.
+- Validating the resolved path before opening a user-selected
+file, and checking resource limits before parsing is needed. 
+- Stable identifiers need to survive reordering while still accounting for duplicate content.
+- Regression tests for path escapes, boundary sizes, card-count limits, and reordered decks
+should be added in the testing phase.
+
+---
+
+### 3 - 2026-12-26 - Make Answer Spacing Flexible and distinguishable
+
+**Context:** While trying the quiz, I entered `hyper text transfer protocol`
+for `Hypertext Transfer Protocol`. The current comparison ignored letter case
+but still treated the added space inside “Hypertext” as a mismatch. And, I wanted 
+correct/incorrect feedback to be easier to distinguish. 
+
+**AI Tool Used:** ChatGPT (Codex)
+
+**Prompt/Request:** I asked to ignore case and whitespace differences in
+answers, show correct feedback in green and incorrect feedback in red, and put
+the expected answer on a new line after an incorrect response.
+
+**AI Response:** The AI normalized answers by case-folding and removing
+whitespace, then updated the console UI to use ANSI colors in interactive
+terminals and print the correction on its own line.
+
+**Changes Made:** Updated `utils/answer_checker.py` so answer comparison
+ignores case and all whitespace. Updated `utils/ui.py` with TTY-aware ANSI
+color support and an injectable `use_color` setting. The `Correct!` feedback
+is green; the `Incorrect.` label is red; and `Correct answer: ...` is printed
+on the following line. Updated the behavior and UI testing notes in
+`docs/architecture.md`.
+
+**Reasoning:** Removing whitespace accepts the observed answer while retaining
+case-insensitive matching. TTY-aware color provides visual feedback in normal
+interactive use without adding escape sequences to redirected output, and the
+separate correction line is easier to read.
+
+**Outcome:** `hyper text transfer protocol` matches `Hypertext Transfer
+Protocol`. Correct and incorrect feedback use green and red in an interactive
+terminal, and a wrong answer is followed by the expected answer on its own
+line. Tests have not yet been added or run; these answer-checking and UI cases
+remain for the pytest phase.
+
+**Lessons Learned:** 
+- I need to specify the normalization rules explicit because ignoring all
+whitespace also makes `New York` equivalent to `NewYork`. 
+- I need to specify the requirements clearly.
 
 ---
 

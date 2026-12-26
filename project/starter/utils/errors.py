@@ -14,7 +14,7 @@ class DeckJSONError(FlashcardQuizError, ValueError):
 
 
 class DeckValidationError(FlashcardQuizError, ValueError):
-    """Raised when JSON is valid but does not match the supported deck schema."""
+    """Raised when JSON does not match the supported deck schema."""
 
 
 class HistoryStoreError(FlashcardQuizError):
@@ -23,3 +23,7 @@ class HistoryStoreError(FlashcardQuizError):
 
 class StrategyError(FlashcardQuizError):
     """Raised when a selection strategy cannot honor its selection contract."""
+
+
+class UnsupportedModeError(StrategyError):
+    """Raised when a quiz mode name has no registered strategy."""

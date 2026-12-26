@@ -1,8 +1,10 @@
 # AI-Assisted Development Project Report
 
-**Student Name:** [Your Name]  
-**Project Title:** FlashcardQuizzer  
-**Date:** [Submission Date]
+**Student Name:** Shalemuraju Katari
+
+**Project Title:** FlashcardQuizzer
+
+**Date:** 2026-Dec-26
 
 ## Executive Summary
 
@@ -20,7 +22,7 @@ asked for clearer color-coded feedback. Later, I reviewed the test suite and
 identified important behavior that was not being checked despite the existing
 coverage. I supplied detailed test scenarios and expected outcomes, then asked
 the AI to fix the failures without weakening the tests. The expanded suite now
-reports 93 passing tests at 98% line coverage. Black, flake8, and mypy pass.
+reports 101 passing tests at 98% line coverage. Black, flake8, and mypy pass.
 
 ## Project Overview
 
@@ -52,17 +54,21 @@ input and storage rather than a real terminal or persistent file.
 - [x] Load and validate JSON flashcard decks, with helpful errors and no
   application traceback for expected input failures
 - [x] Select cards sequentially or randomly, or prioritize cards missed in
-  previous sessions with adaptive mode
+  previous sessions with adaptive mode, repeating a miss until it is answered
+  correctly
 - [x] Compare answers without regard to case or whitespace
 - [x] Show green correct feedback and red incorrect feedback in an interactive
   terminal; display the correct answer on a separate line after a miss
 - [x] Show total questions, accuracy percentage, and missed terms at the end
+- [x] Accept `--stats` and `--no-stats`; show statistics by default
+- [x] Let the learner type `exit` or press Ctrl+C to stop gracefully
+- [x] Remove duplicate cards after case-folding and whitespace normalization
 - [x] Persist adaptive history locally and save updates with atomic replacement
 - [x] Check path containment, file size, and card-count limits when loading
   user-selected decks
 - [x] Expand pytest coverage for CLI behavior, persistence, Unicode input, UI
-  output, and duplicate questions; the current run reports 93 passed and 98%
-  line coverage
+  output, duplicate questions, and required acceptance cases; the current run
+  reports 101 passed and 98% line coverage
 
 ## AI Collaboration Experience
 
@@ -108,7 +114,7 @@ for implementation fixes and reran the suite and quality checks.
 coverage. The failures showed that duplicate questions were presented, path
 aliases produced different deck IDs, non-adaptive modes could be blocked by
 corrupt history, and the engine did not preserve or clear missed-card history
-as expected. After fixes, pytest reports 93 passed and 98% coverage; Black,
+as expected. After fixes, pytest reports 101 passed and 98% coverage; Black,
 flake8, and mypy pass. The architecture test list was also updated to match
 the actual suite.
 
@@ -118,7 +124,7 @@ The earlier implementation and test suite could reach high line coverage
 without checking every important behavior. The AI needed a detailed list of
 scenarios and expected results to add meaningful coverage. Some added tests
 then failed against the existing implementation. I kept those failures as
-findings, asked for fixes, and verified that all 93 tests pass afterward.
+findings, asked for fixes, and verified that all 101 tests pass afterward.
 
 ## Software Engineering Practices
 
@@ -152,7 +158,16 @@ the loader to keep the first card after case-folding and normalizing
 whitespace, and to reject conflicting answers for the same normalized front.
 Other fixes made deck IDs consistent for supported path aliases, limited
 history reads to adaptive mode, and updated missed-card history at the end of
-a session. The final pytest run reports 93 passed and 98% line coverage. I did
-not use strict test-driven development throughout the project, but this round
+a session. I also added graceful `exit` handling and a working `--stats` /
+`--no-stats` option. The required test names now live in
+`test_flashcard_loader.py`, `test_quiz_modes.py`, and `test_integration.py`.
+The final pytest run reports 101 passed, 98% application-module coverage, and
+99% total coverage with `--cov=.`. I did not use strict test-driven
+development throughout the project, but this round
 used explicit expected outcomes to make missing behavior reviewable and
 verify the fixes.
+
+The checked-in [coverage report](coverage_report.md) records the command,
+overall result, and module-by-module application coverage. The HTML report is
+generated in `htmlcov/` when the command is run; Git ignores that generated
+directory.

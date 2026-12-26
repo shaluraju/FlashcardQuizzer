@@ -235,6 +235,58 @@ final pytest run reports 93 passed at 98% coverage.
 
 ---
 
+### 5 - 2026-12-26 - Complete the Assignment Acceptance Requirements
+
+**Context:** I compared the assignment checklist with the implementation and
+found requirements that were still missing: a `--stats` option, a graceful
+`exit` command, adaptive retries for incorrect questions, and the specific
+acceptance test filenames and names. The assignment also required five
+documented AI interactions and an up-to-date README.
+
+**AI Tool Used:** ChatGPT (Codex)
+
+**Prompt/Request:** I supplied the assignment instructions and a checklist of
+the gaps I found. I specifically called out that adaptive mode only
+prioritized previous-session misses and that the engine's repeat guard
+prevented a missed question from being retried in the current session.
+
+**AI Response:** The AI added the `QuizMode` abstract base class while
+preserving `SelectionStrategy` as a compatibility alias, made adaptive mode
+repeat a miss until it is answered correctly, added `exit` and stats CLI
+options, and created the required named acceptance tests. The suite also
+checks a complete three-question session and its calculated summary.
+
+**Changes Made:** Updated the strategy contract and quiz history to track
+correctly answered cards. The engine now permits repeats only for strategies
+that declare repeat support, stops cleanly when the user types `exit`, and
+preserves the summary and history behavior. Added `--stats` and `--no-stats`
+with summary output enabled by default. Added `test_flashcard_loader.py`,
+`test_quiz_modes.py`, and `test_integration.py`, and refreshed the README,
+architecture notes, project report, and checked-in coverage summary.
+
+**Reasoning:** The retry state is explicit: adaptive selection keeps a missed
+card eligible until it is answered correctly. Sequential and random modes
+remain one-pass. This lets the adaptive strategy meet the retry requirement
+without removing the engine's repeat protection for other strategies.
+
+**Outcome:** The named acceptance cases pass, including a test that verifies
+the first missed question is asked again. Running
+`python -m pytest tests/ --cov=. --cov-report=html --cov-report=term` reports
+101 passing tests, 99% total coverage, and writes the HTML report to
+`htmlcov/`. Application modules have 98% coverage. Black, Flake8, and Mypy
+pass.
+
+**Lessons Learned:**
+- I found that the earlier adaptive behavior met the cross-session
+  prioritization goal but did not meet the assignment's current-session retry
+  requirement. The distinction needed an explicit test and state for cards
+  answered correctly.
+- Naming and organization can be part of an acceptance checklist. Equivalent
+  tests under different names did not satisfy the requested file and test
+  names, so I added the specified acceptance suites.
+- A clear stop command needs handling in the quiz loop, and it should still
+  return the partial summary without treating `exit` as an incorrect answer.
+
 ## Tips for Effective AI Collaboration
 
 ### 1. Be Specific in Your Requests

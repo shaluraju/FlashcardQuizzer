@@ -40,7 +40,8 @@ class FakeHistoryStore:
 
 
 class FakeUI:
-    def __init__(self) -> None:
+    def __init__(self, show_summary: bool = True) -> None:
+        self.show_summary_enabled = show_summary
         self.summary: QuizResult | None = None
 
     def ask_for_answer(self, front: str) -> str:
@@ -58,6 +59,7 @@ def test_parser_defaults_to_sequential_and_accepts_history_path() -> None:
 
     assert args.mode == "sequential"
     assert args.history_file.name == "missed_terms.json"
+    assert args.stats is True
 
 
 def test_main_runs_quiz_with_selected_mode(
@@ -134,6 +136,7 @@ def test_help_shows_all_supported_arguments() -> None:
     assert "--file" in completed.stdout
     assert "--mode" in completed.stdout
     assert "--history-file" in completed.stdout
+    assert "--stats" in completed.stdout
 
 
 def test_short_flags_run_full_quiz_and_print_summary(tmp_path: Path) -> None:
@@ -153,6 +156,7 @@ def test_short_flags_run_full_quiz_and_print_summary(tmp_path: Path) -> None:
         "sequential",
         "--history-file",
         str(history_path),
+        "--stats",
     ]
 
     # Act
@@ -260,3 +264,77 @@ def test_invalid_mode_uses_argparse_exit_code_two(tmp_path: Path) -> None:
     assert completed.returncode == 2
     assert "invalid choice" in completed.stderr
     assert "Traceback" not in completed.stderr
+
+
+def test_exit_command_ends_session_gracefully(
+    isolated_app: Path, tmp_path: Path
+) -> None:
+    """Typing exit stops early and still renders the partial summary."""
+    # Arrange
+    (isolated_app / "data" / "one-card.json").write_text(
+        json.dumps([{"front": "Question", "back": "Answer"}]),
+        encoding="utf-8",
+    )
+    command = [
+        sys.executable,
+        "main.py",
+        "--file",
+        "data/one-card.json",
+        "--mode",
+        "sequential",
+        "--stats",
+        "--history-file",
+        str(tmp_path / "history.json"),
+    ]
+
+    # Act
+    completed = subprocess.run(
+        command,
+        cwd=isolated_app,
+        input="exit\n",
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=20,
+    )
+
+    # Assert
+    assert completed.returncode == 0
+    assert "Quiz Summary" in completed.stdout
+    assert "Incorrect." not in completed.stdout
+    assert "Traceback" not in completed.stderr
+
+
+def test_no_stats_flag_hides_summary(
+    isolated_app: Path, tmp_path: Path
+) -> None:
+    """The optional --no-stats switch suppresses the final table."""
+    # Arrange
+    (isolated_app / "data" / "one-card.json").write_text(
+        json.dumps([{"front": "Question", "back": "Answer"}]),
+        encoding="utf-8",
+    )
+    command = [
+        sys.executable,
+        "main.py",
+        "--file",
+        "data/one-card.json",
+        "--no-stats",
+        "--history-file",
+        str(tmp_path / "history.json"),
+    ]
+
+    # Act
+    completed = subprocess.run(
+        command,
+        cwd=isolated_app,
+        input="Answer\n",
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=20,
+    )
+
+    # Assert
+    assert completed.returncode == 0
+    assert "Quiz Summary" not in completed.stdout

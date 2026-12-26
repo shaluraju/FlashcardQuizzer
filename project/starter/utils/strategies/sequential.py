@@ -3,10 +3,10 @@
 from typing import Optional, Sequence
 
 from ..models import Flashcard, QuizHistory
-from ..selection_strategy import SelectionStrategy
+from ..selection_strategy import QuizMode
 
 
-class SequentialStrategy(SelectionStrategy):
+class SequentialStrategy(QuizMode):
     """Select unasked cards in their original deck order."""
 
     def select_next_card(

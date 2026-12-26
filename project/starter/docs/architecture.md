@@ -35,6 +35,7 @@ project/starter/
 │   ├── architecture.md
 │   ├── ai_edit_log.md
 │   ├── design_patterns.md
+│   ├── coverage_report.md
 │   └── report_template.md
 └── tests/
     ├── __init__.py
@@ -44,14 +45,17 @@ project/starter/
     │   ├── test_answer_checker.py
     │   ├── test_data_loader.py
     │   ├── test_deck_id.py
+    │   ├── test_flashcard_loader.py
     │   ├── test_history_store.py
     │   ├── test_no_duplicate_questions.py
+    │   ├── test_quiz_modes.py
     │   ├── test_strategies.py
     │   ├── test_stats.py
     │   └── test_ui.py
     └── integration/
         ├── __init__.py
         ├── test_adaptive_sessions.py
+        ├── test_integration.py
         ├── test_quiz_engine.py
         └── test_cli.py
 ```
@@ -64,15 +68,15 @@ and handles its absence as an empty history. It is ignored by the starter's
 
 | Module | Responsibility |
 | --- | --- |
-| `main.py` | Parse `--file` and `--mode`, construct dependencies, run the session, and turn expected exceptions into concise CLI errors. |
+| `main.py` | Parse `--file`, `--mode`, `--stats`, and history options, construct dependencies, run the session, and turn expected exceptions into concise CLI errors. |
 | `models.py` | Immutable typed values: `Flashcard`, `QuizHistory`, attempts, and final results. |
 | `errors.py` | Application exception hierarchy used at module boundaries. |
 | `data_loader.py` | ABC and JSON implementation for loading/validating decks; confines paths to `data/`, caps file size and card count, and normalizes input into `Flashcard` values. |
 | `history_store.py` | Read/write per-card missed history in `missed_terms.json`, replacing a deck's saved misses with the latest completed session; no UI behavior. |
-| `selection_strategy.py` | Minimal ABC contract for selecting the next card and declaring whether a strategy needs prior-session history. |
+| `selection_strategy.py` | `QuizMode` ABC for selecting the next card, declaring repeat support, and identifying use of prior-session history; exports `SelectionStrategy` as a compatibility alias. |
 | `strategies/sequential.py` | Return the first card not yet asked in the current session. |
 | `strategies/random_order.py` | Return an unasked card in seeded/shuffled order. |
-| `strategies/adaptive.py` | Prioritize unasked cards recorded as missed in the persisted history; fall back to the remaining deck order. |
+| `strategies/adaptive.py` | Prioritize missed cards, repeat them until they are answered correctly, then return the next unanswered card. |
 | `strategy_factory.py` | Convert validated CLI mode strings into strategy instances. |
 | `answer_checker.py` | Compare the submitted answer with the card back after case-folding and removing whitespace. |
 | `quiz_engine.py` | Coordinate strategy, answer checking, history updates, and session result creation. It does not call `input()` or `print()`. |
@@ -94,7 +98,7 @@ flowchart TD
     Loader --> Cards[Flashcard models]
     Missed[(missed_terms.json)] <--> History[HistoryStore]
     Main --> Factory[StrategyFactory]
-    Factory --> Strategy[SelectionStrategy ABC]
+    Factory --> Strategy[QuizMode ABC]
     Main --> Engine[QuizEngine]
     Cards --> Engine
     History --> Engine
@@ -126,10 +130,12 @@ flowchart TD
     Select --> HasCard{Card available?}
     HasCard -- No --> Summarize[Calculate session stats]
     HasCard -- Yes --> Ask[UI displays Front and reads answer]
-    Ask --> Compare[Engine compares answer case-insensitively]
     Compare --> Feedback[UI displays immediate feedback]
     Feedback --> Update[Update session history]
     Update --> Select
+    Ask --> ExitCheck{Answer is exit?}
+    ExitCheck -- Yes --> Summarize
+    ExitCheck -- No --> Compare[Engine compares answer case-insensitively]
     Summarize --> Render[UI renders final summary]
     Render --> Save[Persist current session misses]
     Render --> Done([End])
@@ -143,28 +149,29 @@ the engine.
 
 ```mermaid
 classDiagram
-    class SelectionStrategy {
+    class QuizMode {
         <<abstract>>
         +select_next_card(cards, history) Flashcard or None
+        +allows_repeats bool
     }
     class SequentialStrategy
     class RandomStrategy
     class AdaptiveStrategy
     class SpacedRepetitionStrategy
     class StrategyFactory {
-        +create(mode) SelectionStrategy
+        +create(mode) QuizMode
     }
     class QuizEngine {
-        -strategy SelectionStrategy
+        -strategy QuizMode
         +run(cards, history, ui) SessionResult
     }
 
-    SelectionStrategy <|.. SequentialStrategy
-    SelectionStrategy <|.. RandomStrategy
-    SelectionStrategy <|.. AdaptiveStrategy
-    SelectionStrategy <|.. SpacedRepetitionStrategy
-    StrategyFactory ..> SelectionStrategy : creates
-    QuizEngine --> SelectionStrategy : calls
+    QuizMode <|.. SequentialStrategy
+    QuizMode <|.. RandomStrategy
+    QuizMode <|.. AdaptiveStrategy
+    QuizMode <|.. SpacedRepetitionStrategy
+    StrategyFactory ..> QuizMode : creates
+    QuizEngine --> QuizMode : calls
 ```
 
 ## Typed interfaces
@@ -185,20 +192,22 @@ class QuizHistory:
     asked_card_ids: FrozenSet[str]
     missed_card_ids: FrozenSet[str]
     previously_missed_card_ids: FrozenSet[str]
+    correctly_answered_card_ids: FrozenSet[str]
 ```
 
 `card_id` must be stable across launches and deck reordering. The JSON loader
-derives it from a hash of normalized front/back content. Duplicate identical
-cards receive an occurrence suffix so their IDs remain unique. `asked_card_ids`
-and `missed_card_ids` describe the current session;
-`previously_missed_card_ids` comes from the history store.
+derives it from a hash of normalized front/back content. Duplicate cards are
+removed after canonicalization so IDs remain unique. `asked_card_ids`,
+`missed_card_ids`, and `correctly_answered_card_ids` describe current-session
+activity; `previously_missed_card_ids` comes from the history store.
 
 ### Selection strategy ABC
 
-The concrete ABC is in `utils/selection_strategy.py`:
+The abstract `QuizMode` contract is in `utils/selection_strategy.py`; the
+`SelectionStrategy` name remains as a compatibility alias:
 
 ```python
-class SelectionStrategy(ABC):
+class QuizMode(ABC):
     @abstractmethod
     def select_next_card(
         self,
@@ -212,13 +221,12 @@ class SelectionStrategy(ABC):
         """
 ```
 
-The interface treats selection as a pure decision based on the deck and
-history. Sequential and random strategies return unasked cards. Adaptive mode
-uses prior missed IDs as its first-priority set, then falls back to other
-unasked cards. The engine records each selected card in session history before
-asking the next question, which guarantees one pass and termination. If a later
-product decision requires retry loops, add an explicit finite retry budget to
-the selection context rather than hiding an unbounded loop in the strategy.
+The interface treats selection as a decision based on the deck and history.
+Sequential and random strategies return each card once. Adaptive mode
+prioritizes missed cards and repeats each one until it is answered correctly,
+then moves to the next unanswered card. The learner can type `exit` or press
+Ctrl+C to leave a review loop. The engine permits repeats only from strategies
+that declare `allows_repeats`.
 
 ### Loader ABC
 
@@ -257,9 +265,10 @@ remain visible during development and tests.
 ## Testing and patch targets
 
 Use pytest fixtures in `tests/conftest.py` for a small deck, temporary JSON
-files, and fake UI/history-store implementations. The current suite has 93
-passing tests and 98% line coverage. Keep coverage of success and error paths
-for each module as implementation changes.
+files, and fake UI/history-store implementations. The current suite has 101
+passing tests, 98% coverage across application modules, and 99% total coverage
+with `--cov=.`. Keep coverage of success and error paths for each module as
+implementation changes.
 
 - **Loader:** `tmp_path` for valid and invalid deck files; assert custom
   exception types and useful messages.

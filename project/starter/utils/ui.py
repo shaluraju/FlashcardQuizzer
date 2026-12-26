@@ -31,6 +31,7 @@ class ConsoleUI:
         read_line: Callable[[str], str] = input,
         write_line: Callable[[str], None] = print,
         use_color: Optional[bool] = None,
+        show_summary: bool = True,
     ) -> None:
         """Create a console UI with injectable I/O and optional ANSI colors.
 
@@ -42,6 +43,7 @@ class ConsoleUI:
         self._use_color = (
             sys.stdout.isatty() if use_color is None else use_color
         )
+        self._show_summary = show_summary
 
     def ask_for_answer(self, front: str) -> str:
         """Display a card front and return the learner's answer text."""
@@ -59,6 +61,8 @@ class ConsoleUI:
 
     def show_summary(self, result: QuizResult) -> None:
         """Display totals, accuracy percentage, and missed card fronts."""
+        if not self._show_summary:
+            return
         self._write_line("\nQuiz Summary")
         self._write_line("+------------------+----------------+")
         self._write_line(

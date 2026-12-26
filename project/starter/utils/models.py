@@ -25,11 +25,14 @@ class QuizHistory:
     ``missed_card_ids`` contains cards answered incorrectly in this session.
     ``previously_missed_card_ids`` comes from the persisted history store and
     lets adaptive mode prioritize cards missed in an earlier session.
+    ``correctly_answered_card_ids`` lets adaptive mode stop repeating a card
+    after the learner answers it correctly.
     """
 
     asked_card_ids: FrozenSet[str] = frozenset()
     missed_card_ids: FrozenSet[str] = frozenset()
     previously_missed_card_ids: FrozenSet[str] = frozenset()
+    correctly_answered_card_ids: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

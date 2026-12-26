@@ -30,16 +30,24 @@ class QuizEngine:
 
         Raises:
             StrategyError: The strategy returns a card outside the deck or
-                repeats a card during this one-pass session.
+                repeats a card without declaring repeat support.
             HistoryStoreError: Persisted history cannot be read or saved.
         """
+        valid_card_ids = {card.card_id for card in cards}
         previously_missed: FrozenSet[str] = frozenset()
         if self._strategy.uses_previous_misses:
-            previously_missed = self._history_store.load(deck_id)
+            previously_missed = (
+                self._history_store.load(deck_id) & valid_card_ids
+            )
         asked_ids: Set[str] = set()
         missed_ids: Set[str] = set()
+        correctly_answered_ids: Set[str] = set()
         attempts: List[QuizAttempt] = []
-        valid_card_ids = {card.card_id for card in cards}
+
+        def unresolved_misses() -> FrozenSet[str]:
+            return frozenset(
+                (previously_missed | missed_ids) - correctly_answered_ids
+            )
 
         try:
             while True:
@@ -47,6 +55,9 @@ class QuizEngine:
                     asked_card_ids=frozenset(asked_ids),
                     missed_card_ids=frozenset(missed_ids),
                     previously_missed_card_ids=previously_missed,
+                    correctly_answered_card_ids=frozenset(
+                        correctly_answered_ids
+                    ),
                 )
                 card = self._strategy.select_next_card(cards, history)
                 if card is None:
@@ -55,13 +66,19 @@ class QuizEngine:
                     raise StrategyError(
                         "Selection strategy returned a card outside the deck"
                     )
-                if card.card_id in asked_ids:
+                if (
+                    card.card_id in asked_ids
+                    and not self._strategy.allows_repeats
+                ):
                     raise StrategyError(
-                        "Selection strategy repeated a card in a one-pass quiz"
+                        "Selection strategy repeated a card without "
+                        "declaring repeat support"
                     )
 
                 asked_ids.add(card.card_id)
                 submitted_answer = self._ui.ask_for_answer(card.front)
+                if submitted_answer.strip().casefold() == "exit":
+                    break
                 correct = answers_match(submitted_answer, card.back)
                 attempts.append(
                     QuizAttempt(
@@ -74,16 +91,18 @@ class QuizEngine:
                 )
                 if not correct:
                     missed_ids.add(card.card_id)
+                else:
+                    correctly_answered_ids.add(card.card_id)
                 self._ui.show_feedback(correct, card.back)
         except KeyboardInterrupt:
-            if missed_ids:
-                self._history_store.record_missed(
-                    deck_id, frozenset(missed_ids)
-                )
+            misses = unresolved_misses()
+            if misses or self._strategy.uses_previous_misses:
+                self._history_store.record_missed(deck_id, misses)
             raise
 
         result = summarize_attempts(attempts)
         self._ui.show_summary(result)
-        if missed_ids or self._strategy.uses_previous_misses:
-            self._history_store.record_missed(deck_id, frozenset(missed_ids))
+        misses = unresolved_misses()
+        if misses or self._strategy.uses_previous_misses:
+            self._history_store.record_missed(deck_id, misses)
         return result

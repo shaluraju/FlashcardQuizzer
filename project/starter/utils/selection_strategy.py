@@ -6,18 +6,23 @@ from typing import Optional, Sequence
 from .models import Flashcard, QuizHistory
 
 
-class SelectionStrategy(ABC):
+class QuizMode(ABC):
     """Select cards without owning input/output or answer evaluation.
 
-    Implementations must return only a card from ``cards`` and should use
-    ``history.asked_card_ids`` to avoid repeating a card during a one-pass
-    session. Adaptive implementations may use persisted prior misses to rank
-    unasked cards. The strategy returns ``None`` when its schedule is complete.
+    Implementations must return only a card from ``cards``. Sequential and
+    random strategies select each card once; adaptive selection may repeat
+    missed cards until answered correctly. The strategy returns ``None`` when
+    its schedule is complete.
     """
 
     @property
     def uses_previous_misses(self) -> bool:
         """Whether this strategy needs persisted history for selection."""
+        return False
+
+    @property
+    def allows_repeats(self) -> bool:
+        """Whether this strategy may select a card more than once."""
         return False
 
     @abstractmethod
@@ -41,3 +46,7 @@ class SelectionStrategy(ABC):
                 policy or receives inconsistent history.
         """
         raise NotImplementedError
+
+
+# Keep the original architecture name available to the engine and extensions.
+SelectionStrategy = QuizMode

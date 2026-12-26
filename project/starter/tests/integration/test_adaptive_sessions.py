@@ -30,7 +30,10 @@ def test_missed_card_is_asked_first_in_next_adaptive_session(
 
     # Act
     first_engine.run(sample_cards, "deck")
-    second_ui = FakeUI([card.back for card in sample_cards])
+    second_ui = FakeUI(
+        [missed_card.back]
+        + [card.back for card in sample_cards if card != missed_card]
+    )
     second_engine = QuizEngine(AdaptiveStrategy(), second_ui, store)
     second_engine.run(sample_cards, "deck")
 

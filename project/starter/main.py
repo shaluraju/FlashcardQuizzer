@@ -41,6 +41,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parent / "missed_terms.json",
         help="Path for adaptive missed-card history",
     )
+    parser.add_argument(
+        "--stats",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Show final statistics (enabled by default; use --no-stats to "
+            "hide)"
+        ),
+    )
     return parser
 
 
@@ -62,7 +71,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
     loader = JSONFlashcardDataLoader()
-    ui = ConsoleUI()
+    ui = ConsoleUI(show_summary=arguments.stats)
 
     try:
         cards = loader.load(arguments.file)

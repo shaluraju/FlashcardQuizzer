@@ -4,10 +4,10 @@ from random import Random
 from typing import Optional, Sequence
 
 from ..models import Flashcard, QuizHistory
-from ..selection_strategy import SelectionStrategy
+from ..selection_strategy import QuizMode
 
 
-class RandomStrategy(SelectionStrategy):
+class RandomStrategy(QuizMode):
     """Choose uniformly from unasked cards using the supplied random source."""
 
     def __init__(self, rng: Optional[Random] = None) -> None:

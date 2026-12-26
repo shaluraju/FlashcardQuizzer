@@ -1,0 +1,280 @@
+# FlashcardQuizzer Architecture and Interfaces
+
+This document describes the intended module boundaries and the contracts for
+the first implementation pass. `utils/models.py`, `utils/errors.py`,
+`utils/data_loader.py`, and `utils/selection_strategy.py` contain the initial
+typed interfaces. The remaining files below are planned implementation and
+test modules.
+
+## Project structure
+
+```text
+project/starter/
+├── main.py
+├── data/
+│   ├── glossary.json
+│   └── python_basics.json
+├── missed_terms.json                 # Created at runtime; may not exist yet
+├── utils/
+│   ├── __init__.py
+│   ├── answer_checker.py
+│   ├── data_loader.py
+│   ├── errors.py
+│   ├── history_store.py
+│   ├── models.py
+│   ├── quiz_engine.py
+│   ├── selection_strategy.py
+│   ├── stats.py
+│   ├── strategy_factory.py
+│   ├── ui.py
+│   └── strategies/
+│       ├── __init__.py
+│       ├── adaptive.py
+│       ├── random_order.py
+│       └── sequential.py
+├── docs/
+│   ├── architecture.md
+│   ├── ai_edit_log.md
+│   ├── design_patterns.md
+│   └── report_template.md
+└── tests/
+    ├── __init__.py
+    ├── conftest.py
+    ├── unit/
+    │   ├── __init__.py
+    │   ├── test_answer_checker.py
+    │   ├── test_data_loader.py
+    │   ├── test_history_store.py
+    │   ├── test_sequential_strategy.py
+    │   ├── test_random_strategy.py
+    │   ├── test_adaptive_strategy.py
+    │   ├── test_stats.py
+    │   └── test_strategy_factory.py
+    └── integration/
+        ├── __init__.py
+        ├── test_quiz_engine.py
+        └── test_cli.py
+```
+
+`missed_terms.json` is user data, so the application should create it on first
+write and handle its absence as an empty history. Keep it out of source control
+if it contains personal study history; add it to `.gitignore` when implementing
+the persistence layer.
+
+## Module responsibilities
+
+| Module | Responsibility |
+| --- | --- |
+| `main.py` | Parse `--file` and `--mode`, construct dependencies, run the session, and turn expected exceptions into concise CLI errors. |
+| `models.py` | Immutable typed values: `Flashcard`, `QuizHistory`, attempts, and final results. |
+| `errors.py` | Application exception hierarchy used at module boundaries. |
+| `data_loader.py` | ABC for loading/validating decks; a JSON implementation normalizes input into `Flashcard` values. |
+| `history_store.py` | Read/write per-card missed history in `missed_terms.json`; no UI behavior. |
+| `selection_strategy.py` | Minimal ABC contract for selecting the next card. |
+| `strategies/sequential.py` | Return the first card not yet asked in the current session. |
+| `strategies/random_order.py` | Return an unasked card in seeded/shuffled order. |
+| `strategies/adaptive.py` | Prioritize unasked cards recorded as missed in the persisted history; fall back to the remaining deck order. |
+| `strategy_factory.py` | Convert validated CLI mode strings into strategy instances. |
+| `answer_checker.py` | Compare the submitted answer with the card back using trimmed, case-folded text. |
+| `quiz_engine.py` | Coordinate strategy, answer checking, history updates, and session result creation. It does not call `input()` or `print()`. |
+| `stats.py` | Calculate question count, correct count, accuracy, and distinct missed terms. |
+| `ui.py` | Console prompts, immediate feedback, and final summary rendering. |
+
+## Architecture diagrams
+
+### Components and data flow
+
+`main.py` is the composition root. The engine depends on interfaces for card
+selection, persistence, and terminal interaction; it does not depend on a
+particular strategy or terminal implementation.
+
+```mermaid
+flowchart TD
+    Args[CLI arguments] --> Main[main.py]
+    Deck[(Flashcard JSON)] --> Loader[FlashcardDataLoader]
+    Loader --> Cards[Flashcard models]
+    Missed[(missed_terms.json)] <--> History[HistoryStore]
+    Main --> Factory[StrategyFactory]
+    Factory --> Strategy[SelectionStrategy ABC]
+    Main --> Engine[QuizEngine]
+    Cards --> Engine
+    History --> Engine
+    Strategy --> Engine
+    UI[ConsoleUI] <--> Engine
+    Engine --> Results[Session results]
+    Results --> Stats[Stats calculator]
+    Stats --> UI
+    Main --> Errors[CLI error handler]
+    Loader -. expected errors .-> Errors
+    History -. expected errors .-> Errors
+```
+
+### Quiz session sequence
+
+The session history is updated after each answer. The same strategy interface
+can therefore select subsequent cards from current-session state, while the
+adaptive strategy also receives missed-card IDs loaded from earlier sessions.
+
+```mermaid
+flowchart TD
+    Start([Start CLI]) --> LoadDeck[Load and validate JSON deck]
+    LoadDeck --> LoadHistory[Load prior missed-card IDs]
+    LoadHistory --> Select[Strategy selects next card]
+    Select --> HasCard{Card available?}
+    HasCard -- No --> Summarize[Calculate session stats]
+    HasCard -- Yes --> Ask[UI displays Front and reads answer]
+    Ask --> Compare[Engine compares answer case-insensitively]
+    Compare --> Feedback[UI displays immediate feedback]
+    Feedback --> Update[Update session history]
+    Update --> Save[Persist missed-card history]
+    Save --> Select
+    Summarize --> Render[UI renders final summary]
+    Render --> Done([End])
+```
+
+### Strategy extension points
+
+Concrete strategies share the ABC contract. The factory selects the
+implementation from a CLI mode name; adding a mode does not require branches in
+the engine.
+
+```mermaid
+classDiagram
+    class SelectionStrategy {
+        <<abstract>>
+        +select_next_card(cards, history) Flashcard or None
+    }
+    class SequentialStrategy
+    class RandomStrategy
+    class AdaptiveStrategy
+    class SpacedRepetitionStrategy
+    class StrategyFactory {
+        +create(mode) SelectionStrategy
+    }
+    class QuizEngine {
+        -strategy SelectionStrategy
+        +run(cards, history, ui) SessionResult
+    }
+
+    SelectionStrategy <|.. SequentialStrategy
+    SelectionStrategy <|.. RandomStrategy
+    SelectionStrategy <|.. AdaptiveStrategy
+    SelectionStrategy <|.. SpacedRepetitionStrategy
+    StrategyFactory ..> SelectionStrategy : creates
+    QuizEngine --> SelectionStrategy : calls
+```
+
+## Typed interfaces
+
+### Core values
+
+`utils/models.py` defines:
+
+```python
+@dataclass(frozen=True, slots=True)
+class Flashcard:
+    card_id: str
+    front: str
+    back: str
+
+@dataclass(frozen=True, slots=True)
+class QuizHistory:
+    asked_card_ids: FrozenSet[str]
+    missed_card_ids: FrozenSet[str]
+    previously_missed_card_ids: FrozenSet[str]
+```
+
+`card_id` must be stable across launches. A JSON loader can derive it from a
+deck-relative source identifier and the card's source position, or require an
+explicit ID in a future schema. `asked_card_ids` and `missed_card_ids` describe
+the current session; `previously_missed_card_ids` comes from the history store.
+
+### Selection strategy ABC
+
+The concrete ABC is in `utils/selection_strategy.py`:
+
+```python
+class SelectionStrategy(ABC):
+    @abstractmethod
+    def select_next_card(
+        self,
+        cards: Sequence[Flashcard],
+        history: QuizHistory,
+    ) -> Optional[Flashcard]:
+        """Return a member of cards, or None when this schedule is complete.
+
+        Raise StrategyError for inconsistent history or an invalid strategy
+        configuration. Do not perform console I/O or mutate the input deck.
+        """
+```
+
+The interface treats selection as a pure decision based on the deck and
+history. Sequential and random strategies return unasked cards. Adaptive mode
+uses prior missed IDs as its first-priority set, then falls back to other
+unasked cards. The engine records each selected card in session history before
+asking the next question, which guarantees one pass and termination. If a later
+product decision requires retry loops, add an explicit finite retry budget to
+the selection context rather than hiding an unbounded loop in the strategy.
+
+### Loader ABC
+
+The concrete ABC is in `utils/data_loader.py`:
+
+```python
+class FlashcardDataLoader(ABC):
+    @abstractmethod
+    def load(self, file_path: DeckPath) -> Sequence[Flashcard]:
+        """Return validated cards in source order.
+
+        Raise DeckFileNotFoundError for a missing/unreadable path,
+        DeckJSONError for invalid JSON/text encoding, or DeckValidationError
+        for a valid JSON value that does not satisfy the deck schema.
+        """
+```
+
+An implementation such as `JSONFlashcardDataLoader` should accept the two
+starter envelope shapes (a list of cards or an object with a `cards` list),
+then normalize card keys. Accept either `Front`/`Back` or `front`/`back` as a
+complete pair so the current sample data and requested schema both work; reject
+missing or mixed pairs. Validate that the root is supported, each card is an
+object, and both values are non-empty strings. Wrap low-level file and JSON
+errors in the custom exceptions while preserving the original exception with
+`raise ... from exc`.
+
+## Error contracts
+
+`errors.py` provides `FlashcardQuizError` as the user-facing base class, plus
+`DeckFileNotFoundError`, `DeckJSONError`, `DeckValidationError`,
+`HistoryStoreError`, and `StrategyError`. Catch expected errors at the CLI
+boundary. Do not catch arbitrary `Exception` there; programming defects should
+remain visible during development and tests.
+
+## Testing and patch targets
+
+Use pytest fixtures in `tests/conftest.py` for a small deck, temporary JSON
+files, and fake UI/history-store implementations. Cover success and error paths
+for every module, aiming for at least 80% line coverage.
+
+- **Loader:** `tmp_path` for valid and invalid deck files; assert custom
+  exception types and useful messages.
+- **Strategies:** assert selection order and that returned cards belong to the
+  supplied deck. For randomness, inject a `random.Random` instance into
+  `RandomStrategy` and pass a seeded instance in tests, avoiding global RNG
+  patching. If the implementation uses a module-level RNG, patch the name where
+  it is looked up: `utils.strategies.random_order.random`.
+- **UI:** prefer constructor-injected `read_line` and `write_line` callables so
+  tests can supply fakes. If the implementation calls built-ins directly,
+  patch `utils.ui.input` / `utils.ui.print` (the names looked up by `ui.py`) and
+  use `capsys` to check rendered output. Do not patch `builtins.input` globally
+  when a module-local patch is possible.
+- **Engine:** use fake UI and fake history store to test correct/incorrect
+  answers, card order, immediate feedback, and final result without terminal
+  interaction or filesystem writes.
+- **CLI:** patch dependency constructors at their lookup site in `main.py` and
+  assert exit code and user-facing error output for bad paths, malformed JSON,
+  and unsupported modes.
+- **Persistence:** use `tmp_path` for `missed_terms.json`; test first-run
+  missing-file behavior, round-trip, malformed history, and write failures.
+
+Run `python -m pytest --cov=utils --cov=main --cov-report=term-missing` during
+implementation to review uncovered branches and maintain the 80% target.

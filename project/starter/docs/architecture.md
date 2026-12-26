@@ -36,6 +36,7 @@ project/starter/
 │   ├── ai_edit_log.md
 │   ├── design_patterns.md
 │   ├── coverage_report.md
+│   ├── project_report.md
 │   └── report_template.md
 └── tests/
     ├── __init__.py
@@ -72,7 +73,7 @@ and handles its absence as an empty history. It is ignored by the starter's
 | `models.py` | Immutable typed values: `Flashcard`, `QuizHistory`, attempts, and final results. |
 | `errors.py` | Application exception hierarchy used at module boundaries. |
 | `data_loader.py` | ABC and JSON implementation for loading/validating decks; confines paths to `data/`, caps file size and card count, and normalizes input into `Flashcard` values. |
-| `history_store.py` | Read/write per-card missed history in `missed_terms.json`, replacing a deck's saved misses with the latest completed session; no UI behavior. |
+| `history_store.py` | Read/write per-deck missed card IDs in `missed_terms.json` with atomic writes; no UI behavior. The engine saves at the end of a session and on Ctrl+C. Adaptive mode keeps earlier misses that are still unresolved, while sequential and random runs replace the deck's saved misses with their own. |
 | `selection_strategy.py` | `QuizMode` ABC for selecting the next card, declaring repeat support, and identifying use of prior-session history; exports `SelectionStrategy` as a compatibility alias. |
 | `strategies/sequential.py` | Return the first card not yet asked in the current session. |
 | `strategies/random_order.py` | Return an unasked card in seeded/shuffled order. |
@@ -130,22 +131,24 @@ flowchart TD
     Select --> HasCard{Card available?}
     HasCard -- No --> Summarize[Calculate session stats]
     HasCard -- Yes --> Ask[UI displays Front and reads answer]
+    Ask --> ExitCheck{Answer is exit?}
+    ExitCheck -- Yes --> Summarize
+    ExitCheck -- No --> Compare[Compare answer ignoring case and whitespace]
     Compare --> Feedback[UI displays immediate feedback]
     Feedback --> Update[Update session history]
     Update --> Select
-    Ask --> ExitCheck{Answer is exit?}
-    ExitCheck -- Yes --> Summarize
-    ExitCheck -- No --> Compare[Engine compares answer case-insensitively]
     Summarize --> Render[UI renders final summary]
-    Render --> Save[Persist current session misses]
-    Render --> Done([End])
+    Render --> Save[Persist unresolved misses]
+    Save --> Done([End])
 ```
 
 ### Strategy extension points
 
 Concrete strategies share the ABC contract. The factory selects the
-implementation from a CLI mode name; adding a mode does not require branches in
-the engine.
+implementation from a CLI mode name, and `main.py` passes the strategy, UI and
+history store to the `QuizEngine` constructor. Adding a mode does not require
+branches in the engine. `SpacedRepetitionStrategy` is a planned extension and
+is not implemented yet.
 
 ```mermaid
 classDiagram
@@ -153,17 +156,22 @@ classDiagram
         <<abstract>>
         +select_next_card(cards, history) Flashcard or None
         +allows_repeats bool
+        +uses_previous_misses bool
     }
     class SequentialStrategy
     class RandomStrategy
     class AdaptiveStrategy
-    class SpacedRepetitionStrategy
+    class SpacedRepetitionStrategy {
+        <<planned>>
+    }
     class StrategyFactory {
         +create(mode) QuizMode
     }
     class QuizEngine {
         -strategy QuizMode
-        +run(cards, history, ui) SessionResult
+        -ui QuizUI
+        -history_store HistoryStore
+        +run(cards, deck_id) QuizResult
     }
 
     QuizMode <|.. SequentialStrategy
@@ -286,9 +294,11 @@ implementation changes.
 - **Engine:** use fake UI and fake history store to test correct/incorrect
   answers, card order, immediate feedback, and final result without terminal
   interaction or filesystem writes.
-- **CLI:** patch dependency constructors at their lookup site in `main.py` and
-  assert exit code and user-facing error output for bad paths, malformed JSON,
-  and unsupported modes.
+- **CLI:** most CLI tests run `main.py` in a subprocess (`sys.executable`)
+  with answers piped through stdin, then assert the exit code, summary output
+  and user-facing errors for bad paths, malformed JSON, unsupported modes,
+  `exit`, and `--stats`/`--no-stats`. Where a subprocess is not needed, patch
+  dependency constructors at their lookup site in `main.py`.
 - **Persistence:** use `tmp_path` for `missed_terms.json`; test first-run
   missing-file behavior, per-session replacement and clearing, malformed
   history, and write failures. Sequential and random selection do not load

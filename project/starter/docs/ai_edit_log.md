@@ -1,361 +1,369 @@
 # AI Edit Log
 
-**Instructions:** Use this document to track all your interactions with AI assistants during the project. This log will help you reflect on your AI collaboration process and demonstrate your learning journey.
+This is my record of how I worked with AI on FlashcardQuizzer: what I asked,
+what came back, and what I kept, changed or threw out. ChatGPT (Codex) wrote
+and edited the code. I used Claude (Claude Code) to help turn my review notes
+into structured XML prompts.
 
-## How to Use This Log
+I reviewed everything the AI produced before keeping it. For each change I
+read the code against the course's code review checklist and the assignment
+instructions, ran the app with real decks, and ran pytest, flake8 and mypy.
+That review is where the bugs, test gaps and missing requirements in this log
+came from.
 
-For each AI interaction, create a new entry with the following structure:
+## What My Reviews Found
 
-### Entry Template
-```
-## [Date] - [Brief Description]
+| Type | What I found | Entry |
+|---|---|---|
+| Security bug | The loader opened any path (`../../etc/passwd`) and read files of any size | 2 |
+| Reliability bug | Card IDs came from position, so reordering a deck broke adaptive history | 2 |
+| Bug | `hyper text transfer protocol` was marked wrong for "Hypertext Transfer Protocol" | 3 |
+| Missing requirement | No colored feedback for correct and incorrect answers | 3 |
+| Test gap | 98% coverage, but no tests for multi-session history, real CLI runs, Ctrl+C or duplicate cards | 4 |
+| Requirement I added | Overlapping decks must never ask the same question twice | 4 |
+| Rejected AI suggestion | A test prompt that hid known bugs behind `xfail` markers | 4 |
+| Bugs (from my tests) | 15 failing tests: duplicates, split history, corrupt history breaking other modes, lost misses and more | 4 |
+| Missing requirements | No `--stats`, no `exit` command, adaptive mode never re-asked misses, required test names absent | 5 |
 
-**Context:** What were you trying to accomplish?
-**AI Tool Used:** Claude/ChatGPT/Copilot/etc.
-**Prompt/Request:** What exactly did you ask the AI?
-**AI Response:** Summary of what the AI generated (don't copy entire code blocks)
-**Changes Made:** What modifications did you make to the AI's suggestions?
-**Reasoning:** Why did you make those changes?
-**Outcome:** What was the final result?
-**Lessons Learned:** What did you learn from this interaction?
-```
-
+Where I still had the original prompt, I quote part of it. A few early prompts
+weren't saved, and for those I've described what I asked instead of
+pretending to quote it.
 
 ## Log Entries
 
-### 1 - 2026-12-25 - FlashcardQuizzer Architecture and Risk Design
+### 1 - 2026-12-25 - Planning the Architecture and the Risks
 
-**Context:** I was planning a modular Python CLI flashcard quiz application
-with JSON decks, Sequential, Random, and Adaptive modes, a terminal interface,
-cross-session missed-card history, and a pytest coverage target.
-
-**AI Tool Used:** ChatGPT (Codex)
- 
-**Prompt/Request:** I used three prompts:
-- `Prompt1.xml`: Design a SOLID, extensible architecture for a CLI quiz app
-  with JSON loading, three quiz modes, immediate case-insensitive feedback,
-  session statistics, an 80% pytest coverage target, and a future Spaced
-  Repetition mode.
-- `Prompt2.xml`: Specify a complete project and test layout, typed ABC
-  contracts for `SelectionStrategy` and the data loader, custom exceptions,
-  adaptive history persistence, and test seams for console I/O and randomness.
-- `Prompt3.xml`: Identify the three main implementation risks across security,
-  reliability, and ethics, with impacts and mitigations.
-
-**AI Response:** The AI proposed separate loader, engine, strategy, UI, stats,
-and history modules; ABC contracts for loading decks and selecting cards;
-custom errors; and a test plan using temporary files, fake UI/history stores,
-and seeded randomness. It also identified unsafe deck/output handling,
-incorrect results or corrupted history, and exposure or inaccessibility of
-stored study data as key risks.
-
-**Changes Made:** I added `docs/architecture.md` with the module tree,
-responsibilities, interface contracts, testing guidance, and architecture
-diagrams. I added `utils/models.py`, `utils/errors.py`,
-`utils/data_loader.py`, and `utils/selection_strategy.py` with typed value
-objects, custom exceptions, and ABC interfaces. I documented support for both
-the starter decks' lowercase keys and the requested `Front`/`Back` keys, and
-replaced the unsupported Mermaid sequence diagram with a flowchart. The
-architecture/interface files were pushed in commit `0f4ecd1`.
-
-**Reasoning:** Keeping the engine behind small strategy, loader, and UI
-contracts separates concerns and makes each part easier to test. Stable card
-IDs and persisted missed-card IDs support adaptive mode, while validating JSON
-and escaping terminal control characters reduce reliability and display risks.
-Injected UI functions and a seeded `random.Random` make tests deterministic.
-
-**Outcome:** The architecture and interface skeleton are in the repository,
-and the documented diagrams use supported Mermaid flowchart/class formats. The
-test suite layout and coverage plan are documented, but the application
-behavior and pytest files have not yet been implemented; no tests were run for
-this architecture-only work.
-
-**Lessons Learned:** 
-- AI covered the happy path well but introduced security risks (Addressed in next steps)
-- I should have added more details to the prompts, AI missed to color code the results
-- Each requirement in the prompt should map to a test
-
----
-
-### 2 - 2026-12-26 - Harden JSON Deck Loading
-
-**Context:** I reviewed `JSONFlashcardDataLoader` and identified risks in
-unrestricted file paths, unbounded input size and card count, and card IDs that
-changed when a deck was reordered.
+**Context:** Before writing any code, I wanted a plan for a modular CLI quiz
+app. It needed JSON decks, three quiz modes, a terminal UI, missed cards saved
+between sessions, and at least 80% test coverage.
 
 **AI Tool Used:** ChatGPT (Codex)
 
-**Prompt/Request:** I asked for four fixes: constrain deck paths to the
-application's `data/` directory and reject absolute or escaping paths; cap
-JSON files at 10 MB; cap decks at 10,000 cards; and derive stable card IDs from
-card content instead of source position.
+**Prompt/Request:** I used three XML prompts, one after another. The first
+asked for a SOLID architecture that could take a spaced repetition mode later.
+The second asked for the file layout, typed ABC contracts, custom exceptions
+and test seams. The third asked for the top risks:
 
-**AI Response:** The AI added path resolution and containment checks, file-size
-and card-count limits, and content-hash IDs. It preserved the existing CLI
-examples that pass paths beginning with `data/` and added occurrence suffixes
-so identical duplicate cards still receive distinct IDs.
+```xml
+<task>
+Identify top 3 risks for this FlashcardQuizzer implementation and mitigation
+strategies
+</task>
+<risk_categories>
+- Security risks (file handling, path traversal, data validation, ...)
+- Reliability risks (error handling, JSON parsing edge cases, adaptive
+  history corruption, RNG in Random mode, Unicode in flashcards)
+- Ethical risks (data privacy, user data persistence for adaptive mode,
+  accessibility)
+</risk_categories>
+<format>
+For each of top 3 risks: What could go wrong / Impact / How we'll prevent it
+</format>
+```
 
-**Changes Made:** Updated `utils/data_loader.py` with `DECK_BASE_DIR`,
-`MAX_DECK_FILE_SIZE_MB`, and `MAX_CARDS_PER_DECK`. The loader now rejects
-absolute paths and paths resolving outside `data/`, checks file size before
-reading, validates the maximum card count, and hashes normalized front/back
-content for card IDs. Updated `docs/architecture.md` to describe these limits
-and the content-based IDs.
+**AI Response:** It proposed separate loader, engine, strategy, UI, stats and
+history modules behind small interfaces. The test plan used temp files, fake
+UI and history objects, and a seeded random generator. For risks, it named
+unsafe file handling, corrupted history, and exposure of saved study data.
 
-**Reasoning:** Resolving paths before checking containment also catches
-symlinks and `..` paths that escape the deck directory. Resource limits prevent
-oversized inputs from consuming excessive memory or time. Content-based IDs
-preserve adaptive history when cards are reordered; duplicate suffixes avoid
-collisions for identical cards.
+**Changes Made:** I kept the module split and the interfaces and wrote them up
+in `docs/architecture.md`. I added `models.py`, `errors.py`, `data_loader.py`
+and `selection_strategy.py` as typed skeletons. Two things I changed myself:
+- The AI only planned for the spec's `Front`/`Back` keys, but the starter
+  decks use lowercase `front`/`back`. I made the loader accept both.
+- It drew a Mermaid sequence diagram that didn't render on GitHub. I
+  replaced it with a flowchart.
 
-**Outcome:** The loader and architecture notes now include the requested
-protections. `git diff --check` passed. 
+This went in as commit `0f4ecd1`.
 
-**Lessons Learned:** 
-- The security requirements must be specified clearly.
-- Validating the resolved path before opening a user-selected
-file, and checking resource limits before parsing is needed. 
-- Stable identifiers need to survive reordering while still accounting for duplicate content.
-- Regression tests for path escapes, boundary sizes, card-count limits, and reordered decks
-should be added in the testing phase.
+**Reasoning:** Small interfaces mean I can test the engine without a real
+terminal or file. The risk list told me what to harden first.
 
----
-
-### 3 - 2026-12-26 - Make Answer Spacing Flexible and distinguishable
-
-**Context:** While trying the quiz, I entered `hyper text transfer protocol`
-for `Hypertext Transfer Protocol`. The current comparison ignored letter case
-but still treated the added space inside “Hypertext” as a mismatch. And, I wanted 
-correct/incorrect feedback to be easier to distinguish. 
-
-**AI Tool Used:** ChatGPT (Codex)
-
-**Prompt/Request:** I asked to ignore case and whitespace differences in
-answers, show correct feedback in green and incorrect feedback in red, and put
-the expected answer on a new line after an incorrect response.
-
-**AI Response:** The AI normalized answers by case-folding and removing
-whitespace, then updated the console UI to use ANSI colors in interactive
-terminals and print the correction on its own line.
-
-**Changes Made:** Updated `utils/answer_checker.py` so answer comparison
-ignores case and all whitespace. Updated `utils/ui.py` with TTY-aware ANSI
-color support and an injectable `use_color` setting. The `Correct!` feedback
-is green; the `Incorrect.` label is red; and `Correct answer: ...` is printed
-on the following line. Updated the behavior and UI testing notes in
-`docs/architecture.md`.
-
-**Reasoning:** Removing whitespace accepts the observed answer while retaining
-case-insensitive matching. TTY-aware color provides visual feedback in normal
-interactive use without adding escape sequences to redirected output, and the
-separate correction line is easier to read.
-
-**Outcome:** `hyper text transfer protocol` matches `Hypertext Transfer
-Protocol`. Correct and incorrect feedback use green and red in an interactive
-terminal, and a wrong answer is followed by the expected answer on its own
-line. Tests have not yet been added or run; these answer-checking and UI cases
-remain for the pytest phase.
-
-**Lessons Learned:** 
-- I need to specify the normalization rules explicit because ignoring all
-whitespace also makes `New York` equivalent to `NewYork`. 
-- I need to specify the requirements clearly.
-
----
-
-### 4 - 2026-12-26 - Expand Pytest Coverage and Identify Behavioral Gaps
-
-**Context:** After the initial test suite was in place, I noticed that passing
-tests and line coverage did not prove that the application's important user
-flows and edge cases were covered. I wanted to check the CLI, adaptive history
-across sessions, duplicate questions, Unicode answer matching, UI output, and
-failure handling.
-
-**AI Tool Used:** ChatGPT (Codex)
-
-**Prompt/Request:** I identified the testing gaps and supplied a detailed
-prompt with specific tests for deck IDs, quiz-engine persistence and
-interruptions, adaptive sessions, CLI exit codes and output, component edge
-cases, and duplicate questions. I also specified the project constraints:
-tests only, reuse fixtures and fakes, use temporary history files and
-subprocesses where appropriate, annotate tests, follow Arrange/Act/Assert,
-and run pytest coverage, Black, Flake8, and Mypy. I explicitly asked that
-failing tests expose incorrect behavior instead of being weakened to match the
-implementation.
-
-**AI Response:** The AI added focused unit and integration tests, including
-new suites for deck ID behavior, adaptive sessions, and duplicate questions.
-The tests exercise full CLI runs, persisted history, seeded random selection,
-Unicode and whitespace normalization, and terminal feedback. The suite also
-exposed cases where current production behavior does not meet the requested
-expectations.
-
-**Changes Made:** Added tests under `tests/unit/` and `tests/integration/`,
-extended the existing fixtures and component tests, and updated a loader test
-so it checks distinct IDs for distinct cards rather than expecting duplicate
-cards to remain. No production modules were changed. The pytest run reported
-77 passed and 15 failed with 98% coverage. The failures include duplicate
-cards not being removed, deck ID aliases producing different IDs, corrupt
-history blocking sequential and random modes, failed history saves hiding the
-summary, interrupted quizzes not saving completed misses, and later correct
-answers not clearing prior misses. Black, Flake8, and Mypy all passed.
-
-**Reasoning:** I provided concrete scenarios and expected outcomes so the
-tests would check behavior rather than merely execute lines. Keeping the
-failing tests makes the remaining gaps visible for the implementation step.
-The request said to modify only files under `tests/`, so `docs/architecture.md`
-was not updated in this interaction even though the prompt also mentioned it.
-
-**Outcome:** The test suite now covers more of the expected application
-behavior. The first run confirmed 98% line coverage but had 15 behavioral
-failures. After a follow-up implementation pass, the suite reports 93 passed
-and 98% coverage; Black, flake8, and mypy pass.
+**Outcome:** The skeleton and docs were in place. No behavior or tests yet.
 
 **Lessons Learned:**
-- I learned that line coverage alone can miss important behavioral gaps. The
-  app had high coverage, but duplicate questions and several cross-session
-  history cases still lacked checks.
-- I guided the AI by identifying the missing scenarios and stating the
-  expected outcomes, constraints, and validation commands. This made the test
-  work more specific and reviewable.
-- Some behavior produced by earlier AI implementation work did not match the
-  intended requirements: duplicate cards were still asked, history handling
-  affected non-adaptive modes, and misses were not updated or preserved in
-  later-session and interruption cases. Tests helped reveal these issues.
-
-**Follow-up Implementation:** I asked the AI to fix the failing tests without
-changing their expected behavior. The loader now removes equivalent duplicate
-cards, rejects conflicting answers for the same normalized front, and creates
-IDs from normalized content. Deck IDs normalize the supported `data/` path
-alias. The engine loads old misses only for adaptive selection, updates
-per-deck misses after a session, displays the summary before reporting a save
-error, and preserves completed misses on interruption. I also updated
-`docs/architecture.md` to list the real test files and current behavior. The
-final pytest run reports 93 passed at 98% coverage.
+- The plan handled the happy path well, but the security points stayed
+  abstract until I asked for concrete fixes (entry 2).
+- My prompts didn't mention colored output, so the plan left it out. If it's
+  not in the prompt, don't expect it.
+- Every requirement in a prompt should map to a test.
 
 ---
 
-### 5 - 2026-12-26 - Complete the Assignment Acceptance Requirements
+### 2 - 2026-12-26 - Hardening the Deck Loader
 
-**Context:** I compared the assignment checklist with the implementation and
-found requirements that were still missing: a `--stats` option, a graceful
-`exit` command, adaptive retries for incorrect questions, and the specific
-acceptance test filenames and names. The assignment also required five
-documented AI interactions and an up-to-date README.
+**Context:** I reviewed the generated `JSONFlashcardDataLoader` using the
+risk list from entry 1, and found three problems:
+- **Path traversal:** any path could be opened, including `../../etc/passwd`.
+- **No size limits:** a huge file would be read straight into memory.
+- **Unstable IDs:** card IDs were based on position, so reordering a deck
+  would scramble adaptive history.
+
+**AI Tool Used:** Claude to turn my findings into a prompt, then ChatGPT
+(Codex) to make the change
+
+**Prompt/Request:** Claude's first draft was a long, detailed XML prompt. I
+asked for a simpler one with a short code example for each fix. This is part
+of what I sent to Codex:
+
+```xml
+<task>Fix three security/reliability risks in JSONFlashcardDataLoader</task>
+<fix>
+  <name>Path Traversal Protection</name>
+  <problem>User can load any file using ../../etc/passwd</problem>
+  <solution>
+  - Define DECK_BASE_DIR = Path(__file__).parent.parent / "data"
+  - Reject absolute paths
+  - Use path.is_relative_to(DECK_BASE_DIR) check
+  </solution>
+</fix>
+<fix>
+  <name>File Size Limit</name>
+  <problem>No max file size, 10GB file causes OOM crash</problem>
+  <solution>- Define MAX_DECK_FILE_SIZE_MB = 10 ...</solution>
+</fix>
+```
+
+It also asked for a 10,000-card limit and for IDs based on card content.
+
+**AI Response:** Codex resolved the path before checking it, added both
+limits, and hashed the normalized front and back to make IDs. It also added
+a counter suffix so two identical cards wouldn't share an ID.
+
+**Changes Made:** I reviewed the new loader line by line against the
+prompt. I made sure
+the containment check runs on the *resolved* path, because otherwise a
+symlink could still escape. I also kept `data/glossary.json` working, since
+the README examples use that form. `docs/architecture.md` now documents the
+limits.
+
+**Reasoning:** Checking the path before resolving it would have looked
+correct but been bypassable. Hashed IDs mean history survives reordering.
+
+**Outcome:** Bad paths and oversized decks now fail with a friendly error.
+`git diff --check` passed. Tests for these cases came later, in entry 4.
+
+**Lessons Learned:**
+- Security requirements have to be spelled out. The AI won't add them on
+  its own.
+- A short, specific prompt with a code example worked better than the long
+  version.
+- Content-based IDs still need a plan for duplicate cards.
+
+---
+
+### 3 - 2026-12-26 - Flexible Answer Spacing and Colored Feedback
+
+**Context:** While playing a quiz I typed `hyper text transfer protocol` for
+"Hypertext Transfer Protocol" and was marked wrong. Case was already ignored,
+but the extra space wasn't. The feedback was also hard to scan, because
+"Correct" and "Incorrect" looked the same.
 
 **AI Tool Used:** ChatGPT (Codex)
 
-**Prompt/Request:** I supplied the assignment instructions and a checklist of
-the gaps I found. I specifically called out that adaptive mode only
-prioritized previous-session misses and that the engine's repeat guard
-prevented a missed question from being retried in the current session.
+**Prompt/Request:** I didn't save this prompt. I asked Codex to ignore case
+and whitespace differences, show correct answers in green and incorrect ones
+in red, and print the expected answer on its own line after a miss. I gave
+the HTTP example as the failing case.
 
-**AI Response:** The AI added the `QuizMode` abstract base class while
-preserving `SelectionStrategy` as a compatibility alias, made adaptive mode
-repeat a miss until it is answered correctly, added `exit` and stats CLI
-options, and created the required named acceptance tests. The suite also
-checks a complete three-question session and its calculated summary.
+**AI Response:** It case-folded both strings and stripped all whitespace
+before comparing. It added ANSI colors that only turn on when output is a
+real terminal, and it moved the correction to a new line.
 
-**Changes Made:** Updated the strategy contract and quiz history to track
-correctly answered cards. The engine now permits repeats only for strategies
-that declare repeat support, stops cleanly when the user types `exit`, and
-preserves the summary and history behavior. Added `--stats` and `--no-stats`
-with summary output enabled by default. Added `test_flashcard_loader.py`,
-`test_quiz_modes.py`, and `test_integration.py`, and refreshed the README,
-architecture notes, project report, and checked-in coverage summary.
+**Changes Made:** I kept the change and the TTY check, because piped output
+shouldn't be full of escape codes. I added an injectable `use_color` option
+so tests can check the colors directly.
 
-**Reasoning:** The retry state is explicit: adaptive selection keeps a missed
-card eligible until it is answered correctly. Sequential and random modes
-remain one-pass. This lets the adaptive strategy meet the retry requirement
-without removing the engine's repeat protection for other strategies.
+**Reasoning:** Stripping all whitespace fixed the case I hit. It also means
+`New York` matches `NewYork`. I thought about only collapsing repeated
+spaces, but that wouldn't fix `hyper text` vs `Hypertext`. I decided matching
+too much was fine for a study tool.
 
-**Outcome:** The named acceptance cases pass, including a test that verifies
-the first missed question is asked again. Running
-`python -m pytest tests/ --cov=. --cov-report=html --cov-report=term` reports
-101 passing tests, 99% total coverage, and writes the HTML report to
-`htmlcov/`. Application modules have 98% coverage. Black, Flake8, and Mypy
-pass.
+**Outcome:** The HTTP answer is accepted. Feedback is green or red in a
+terminal and plain when piped.
 
 **Lessons Learned:**
-- I found that the earlier adaptive behavior met the cross-session
-  prioritization goal but did not meet the assignment's current-session retry
-  requirement. The distinction needed an explicit test and state for cards
-  answered correctly.
-- Naming and organization can be part of an acceptance checklist. Equivalent
-  tests under different names did not satisfy the requested file and test
-  names, so I added the specified acceptance suites.
-- A clear stop command needs handling in the quiz loop, and it should still
-  return the partial summary without treating `exit` as an incorrect answer.
+- I let the AI pick the normalization rule. Next time I'll state the rule
+  myself and list the edge cases I'm willing to accept.
+- Playing the app myself found this in seconds, and no test would have.
 
-## Tips for Effective AI Collaboration
+---
 
-### 1. Be Specific in Your Requests
-- ❌ "Write a function"
-- ✅ "Write a function that validates email addresses using regex, returns a boolean, and includes proper error handling"
+### 4 - 2026-12-26 - Tests That Check Behavior, Not Just Lines
 
-### 2. Provide Context
-- Include relevant code snippets
-- Explain the larger goal
-- Mention any constraints or requirements
+**Context:** The suite had 58 passing tests and 98% coverage, but I didn't
+trust the number. I went through the features one by one and checked which
+tests actually exercised them. **I found big gaps:** nothing tested adaptive
+history across two sessions, real CLI runs, Ctrl+C mid-quiz, corrupt history
+files, or duplicate cards.
 
-### 3. Review and Understand
-- Never copy AI code without understanding it
-- Ask for explanations of complex logic
-- Test the code before accepting it
+**AI Tool Used:** Claude to turn the identified gaps into a prompt, then ChatGPT
+(Codex) to write the tests
 
-### 4. Iterate and Refine
-- Use follow-up questions to improve the code
-- Ask for alternative implementations
-- Request code reviews and suggestions
+**Prompt/Request:** This one took a few rounds:
+- **Rejected draft.** Claude's first draft of the prompt marked the tests
+  for suspected bugs `xfail(strict=True)` so the suite would stay green. I
+  rejected it: *"I don't want to discuss about bugs or need any placeholders.
+  Just generate the prompt about the test coverage."* I wanted plain tests
+  that fail when the behavior is wrong.
+- **A requirement I added.** While reviewing the loader I checked what
+  happens when two decks overlap. Nothing stopped the same card from being
+  asked twice. I made it a requirement: *"Reading only a single file is okay
+  but having duplicate questions is not acceptable. Update this as a test
+  requirement to the prompt."*
+- **Final prompt.** Part of the version I sent to Codex:
 
-### 5. Document Your Process
-- Keep detailed notes in this log
-- Explain your decision-making process
-- Track what works and what doesn't
+```xml
+<task>Improve the pytest suite for the FlashcardQuizzer project so it covers
+all functionality, not just lines. Only add or edit files under tests/.</task>
+<context>
+- Reuse the existing fixtures and fakes (FakeUI, FakeHistoryStore, ...).
+- Do not modify main.py or utils/. If a new test fails because the behavior
+  seems wrong, stop and report it instead of changing the test to match.
+</context>
+<test_requirements>
+1. Deck ID: "data/x.json" and "x.json" give the same ID ...
+2. Quiz engine: the summary is still shown when saving history fails ...
+3. Adaptive mode across sessions: session 1 misses a card; session 2 in
+   adaptive mode asks that card first ...
+```
 
-## Common AI Collaboration Patterns
+**AI Response:** Codex added `test_deck_id.py`, `test_adaptive_sessions.py`
+and `test_no_duplicate_questions.py`, extended the CLI and engine tests, and
+ran everything.
 
-### Code Generation
-- Initial implementation of classes/functions
-- Boilerplate code creation
-- Test case generation
+**Changes Made:** No production code changed in this step. The run gave
+**77 passed, 15 failed**, still at 98% coverage. I went through each failure
+to confirm it was a real bug and not a bad test, then kept all 15. The bugs
+they exposed were:
+- duplicate cards were asked twice
+- `data/x.json` and `x.json` saved history under different IDs
+- a corrupt history file broke sequential and random mode, which don't use
+  history
+- a failed save hid the summary
+- Ctrl+C lost the misses so far
+- a card answered correctly later stayed in history forever
 
-### Code Review
-- Ask AI to review your code for issues
-- Request suggestions for improvements
-- Get feedback on code structure
+The prompt also asked for an `architecture.md` fix, but it said "only
+`tests/`" too. Codex followed the stricter rule, which I think was right.
 
-### Problem Solving
-- Debugging help
-- Algorithm suggestions
-- Architecture advice
+**Follow-up:** Next I asked Codex to make the failing tests pass *without
+changing what they expect*. The loader now drops duplicate cards and rejects
+two different answers for the same question. Deck IDs treat `data/x.json` and
+`x.json` as the same deck. The engine only reads history in adaptive mode,
+shows the summary before reporting a save error, and saves misses on Ctrl+C.
+Result: 93 passed at 98%.
 
-### Learning and Explanation
-- Ask for explanations of complex concepts
-- Request examples of design patterns
-- Get guidance on best practices
+**Reasoning:** If I'd let the AI "fix" the tests, I'd have had a green suite
+and the same bugs.
+
+**Outcome:** 15 real bugs found and fixed, and the tests stay in the suite.
+
+**Lessons Learned:**
+- 98% coverage was hiding a lot. Coverage tells you a line ran, not that it
+  did the right thing.
+- "Report failures, don't adjust the test" was the most valuable line in any
+  prompt I wrote.
+- Refusing the `xfail` placeholders was the right call. They would have kept
+  the suite green while the bugs were still there.
+
+---
+
+### 5 - 2026-12-26 - Meeting the Remaining Acceptance Requirements
+
+**Context:** Before submitting, I reviewed the code against the assignment
+instructions line by line. **I found requirements the AI had missed:**
+- no `--stats` flag
+- typing `exit` was graded as a wrong answer instead of quitting
+- adaptive mode never re-asked a missed card in the same session, and the
+  engine actively blocked repeats
+- the six required test names and files didn't exist
+- the log had only four entries
+
+**AI Tool Used:** Claude to write my gap list up as a table, ChatGPT (Codex)
+for the changes
+
+**Prompt/Request:** I gave Codex the instructions plus my gap table. The key
+row was:
+
+> **Adaptive mode repeats incorrect questions** — Not implemented. Adaptive
+> mode asks each card once and only moves earlier-session misses to the
+> front. It never repeats a miss within a session. The engine also rejects
+> repeated cards (`StrategyError`), so this is a design change.
+
+**AI Response:** Codex added a `QuizMode` base class and kept
+`SelectionStrategy` as an alias so nothing broke. It added
+`correctly_answered_card_ids` to the session history, a strategy flag
+`allows_repeats` (only adaptive sets it), `exit` handling in the engine, and
+`--stats`/`--no-stats`. It also created `test_flashcard_loader.py`,
+`test_quiz_modes.py` and `test_integration.py` with the six required test
+names.
+
+**Changes Made:** I checked that the engine still blocks repeats for
+sequential and random mode instead of the guard simply being removed. I also
+played a game myself: missed a card, saw it come back, typed `exit`, and got
+a summary that didn't count `exit` as a wrong answer. I updated the README,
+architecture notes and coverage report to match.
+
+**Reasoning:** Making "repeats allowed" something a strategy declares keeps
+the safety check for the other modes.
+
+**Outcome:** 101 tests pass at 99% total coverage (98% for app modules).
+Black, flake8 and mypy are clean.
+
+**Lessons Learned:**
+- My earlier adaptive mode met the spec's "prioritize earlier misses" line
+  but not the "repeat within a session" requirement. I should have read the
+  spec against the code before calling it done.
+- Exact names can be part of the grade. Equivalent tests under different
+  names didn't count.
+- `exit` needs handling inside the loop, or it gets marked as a wrong answer.
+
+---
 
 ## Reflection Questions
 
-As you work through the project, consider these questions:
-
 1. **What types of tasks did AI help with most effectively?**
+   Scaffolding: module skeletons, type hints, docstrings, and large batches of
+   tests once I'd described the scenarios. Claude was useful for turning my
+   rough review notes into clear, structured prompts.
+
 2. **Where did you need to make the most modifications to AI suggestions?**
+   Behavior around adaptive history: what to save, when, and for which
+   modes. The first version had six separate bugs there (entry 4) and still
+   didn't re-ask misses (entry 5).
+
 3. **What patterns did you notice in AI strengths and weaknesses?**
+   It writes code that looks finished and passes its own tests, but it fills
+   gaps in the spec with its own assumptions and doesn't mention them. None
+   of the bugs or missing requirements in this log were pointed out by the
+   code-generating AI. I found them by reviewing, testing and playing the
+   app. It
+   follows explicit constraints very well, like "only touch `tests/`" or
+   "don't weaken failing tests".
+
 4. **How did your prompting technique improve over time?**
+   My first prompts listed features. Later ones listed exact files, expected
+   outcomes for each case, what not to touch, and what to do when something
+   fails. I also learned that shorter is often better (entry 2).
+
 5. **What would you do differently in future AI collaborations?**
+   Compare the spec to my plan before generating code, write the key
+   acceptance tests first, and save every prompt to a file as I go.
 
 ## Summary Statistics
 
-At the end of your project, fill out these statistics:
-
-- **Total AI interactions:** ___
-- **Lines of AI-generated code used:** ___
-- **Lines of AI-generated code modified:** ___
-- **Most helpful AI interaction:** ___
-- **Most challenging AI interaction:** ___
-- **Biggest lesson learned:** ___
-
----
-
-**Note:** This log is a required component of your final project report. Be thorough and honest in your documentation to demonstrate your learning process and AI collaboration skills.
+- **Total AI interactions:** 5 logged here, plus a few dozen smaller
+  follow-ups (reviews, re-runs, small fixes) that I didn't log individually
+- **Lines of AI-generated code used:** about 770 lines of app code and about
+  1,250 lines of tests (non-blank, non-comment); almost all of it was written
+  by AI and reviewed by me
+- **Lines of AI-generated code modified:** about 160 lines added and 75
+  removed in `main.py` and `utils/` across the two fix rounds (commits
+  `cf4d2a2` and `1c4d838`)
+- **Most helpful AI interaction:** Entry 4, the behavior tests that found 15
+  bugs hidden behind 98% coverage
+- **Most challenging AI interaction:** Entry 5, making adaptive mode repeat
+  misses without removing the engine's repeat guard
+- **Biggest lesson learned:** Coverage isn't correctness. Tell the AI what
+  the right behavior is, and don't let it change a test just to make it pass.

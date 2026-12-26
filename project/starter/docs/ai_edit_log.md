@@ -57,23 +57,58 @@ For each AI interaction, create a new entry with the following structure:
 
 ## Your Log Entries
 
-### [Date] - [Brief Description]
+### 2026-12-26 - FlashcardQuizzer Architecture and Risk Design
 
-**Context:** 
+**Context:** I was planning a modular Python CLI flashcard quiz application
+with JSON decks, Sequential, Random, and Adaptive modes, a terminal interface,
+cross-session missed-card history, and a pytest coverage target.
 
-**AI Tool Used:** 
+**AI Tool Used:** ChatGPT (Codex)
 
-**Prompt/Request:** 
+**Prompt/Request:** I used three prompts:
+- `Prompt1.xml`: Design a SOLID, extensible architecture for a CLI quiz app
+  with JSON loading, three quiz modes, immediate case-insensitive feedback,
+  session statistics, an 80% pytest coverage target, and a future Spaced
+  Repetition mode.
+- `Prompt2.xml`: Specify a complete project and test layout, typed ABC
+  contracts for `SelectionStrategy` and the data loader, custom exceptions,
+  adaptive history persistence, and test seams for console I/O and randomness.
+- `Prompt3.xml`: Identify the three main implementation risks across security,
+  reliability, and ethics, with impacts and mitigations.
 
-**AI Response:** 
+**AI Response:** The AI proposed separate loader, engine, strategy, UI, stats,
+and history modules; ABC contracts for loading decks and selecting cards;
+custom errors; and a test plan using temporary files, fake UI/history stores,
+and seeded randomness. It also identified unsafe deck/output handling,
+incorrect results or corrupted history, and exposure or inaccessibility of
+stored study data as key risks.
 
-**Changes Made:** 
+**Changes Made:** I added `docs/architecture.md` with the module tree,
+responsibilities, interface contracts, testing guidance, and architecture
+diagrams. I added `utils/models.py`, `utils/errors.py`,
+`utils/data_loader.py`, and `utils/selection_strategy.py` with typed value
+objects, custom exceptions, and ABC interfaces. I documented support for both
+the starter decks' lowercase keys and the requested `Front`/`Back` keys, and
+replaced the unsupported Mermaid sequence diagram with a flowchart. The
+architecture/interface files were pushed in commit `0f4ecd1`.
 
-**Reasoning:** 
+**Reasoning:** Keeping the engine behind small strategy, loader, and UI
+contracts separates concerns and makes each part easier to test. Stable card
+IDs and persisted missed-card IDs support adaptive mode, while validating JSON
+and escaping terminal control characters reduce reliability and display risks.
+Injected UI functions and a seeded `random.Random` make tests deterministic.
 
-**Outcome:** 
+**Outcome:** The architecture and interface skeleton are in the repository,
+and the documented diagrams use supported Mermaid flowchart/class formats. The
+test suite layout and coverage plan are documented, but the application
+behavior and pytest files have not yet been implemented; no tests were run for
+this architecture-only work.
 
-**Lessons Learned:** 
+**Lessons Learned:** Small contracts make extension points clearer than
+mode-specific branches in the quiz engine. Existing sample data should be
+checked against the requested schema before finalizing loader rules. Test
+seams should be designed into UI and randomness dependencies, and diagrams
+should use formats supported by the project viewer.
 
 ---
 
